@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
 import { useRouter } from "expo-router";
@@ -15,6 +15,10 @@ import {
   watchMedications, type MedicationIntakeLogRecord, type MedicationNotificationRecord,
   type MedicationRecord, type MedicationRequestRecord, type MedicationRequestType,
 } from "./medication";
+import {
+  loadPrescriptionImage, prescriptionErrorMessage, watchPrescriptions,
+  type PrescriptionRecord,
+} from "./prescriptions";
 import {
   MEDICATION_FORMS, medicationValidationError, normalizeMedicationDraft, isCalendarDate,
   type MedicationDraft, type MedicationForm,
@@ -61,6 +65,10 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
   const [requestError, setRequestError] = useState("");
   const [intakeError, setIntakeError] = useState("");
   const [notificationError, setNotificationError] = useState("");
+  const [prescriptionSnapshot, setPrescriptionSnapshot] = useState<{ scope: string; items: PrescriptionRecord[] } | null>(null);
+  const [prescriptionFailure, setPrescriptionFailure] = useState<{ scope: string; message: string } | null>(null);
+  const [sourceImageLoading, setSourceImageLoading] = useState<{ scope: string; prescriptionId: string } | null>(null);
+  const [sourceImage, setSourceImage] = useState<{ scope: string; uri: string; medicationName: string } | null>(null);
 
   useEffect(() => {
     if (!family) return;
@@ -143,6 +151,23 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
     );
   }, [selectedSeniorUid, scope]);
 
+  useEffect(() => {
+    if (!selectedSeniorUid) return;
+    return watchPrescriptions(
+      selectedSeniorUid,
+      value => {
+        setPrescriptionSnapshot({ scope, items: value });
+        setPrescriptionFailure(null);
+      },
+      error => {
+        setPrescriptionSnapshot(null);
+        setPrescriptionFailure({ scope, message: prescriptionErrorMessage(error) });
+      },
+    );
+  }, [selectedSeniorUid, scope]);
+
+  const prescriptions = scope && prescriptionSnapshot?.scope === scope ? prescriptionSnapshot.items : null;
+  const prescriptionError = scope && prescriptionFailure?.scope === scope ? prescriptionFailure.message : "";
   const requests = scope && requestSnapshot?.scope === scope ? requestSnapshot.items : null;
   const intakeLogs = scope && intakeSnapshot?.scope === scope ? intakeSnapshot.items : null;
   const notifications = scope && notificationSnapshot?.scope === scope ? notificationSnapshot.items : null;
@@ -321,6 +346,22 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
     router.push({pathname:"/medication-schedule",params:{seniorUid:selectedSeniorUid}});
   }
 
+  async function openSourceImage(record: PrescriptionRecord, medicationName: string) {
+    if (!scope || !selectedSeniorUid || sourceImageLoading?.scope === scope) return;
+    const targetScope = scope;
+    const targetSeniorUid = selectedSeniorUid;
+    setSourceImageLoading({ scope: targetScope, prescriptionId: record.id });
+    try {
+      const uri = await loadPrescriptionImage(user, profile, targetSeniorUid, record);
+      setSourceImage({ scope: targetScope, uri, medicationName });
+    } catch (error) {
+      Alert.alert("Ảnh đơn thuốc gốc", prescriptionErrorMessage(error));
+      setSourceImage(current => current?.scope === targetScope ? null : current);
+    } finally {
+      setSourceImageLoading(current => current?.scope === targetScope && current.prescriptionId === record.id ? null : current);
+    }
+  }
+
   async function perform(task: () => Promise<void>, success: string) {
     if (actionLock.current || !isReady) return;
     actionLock.current = true;
@@ -370,6 +411,9 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
 
       {isReady && (
         <>
+          {__DEV__ && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc (thử nghiệm)</Text></Pressable>}
+          <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>
+          {!!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
           <View style={styles.requestPanel}>
             <Text style={styles.requestHeading}>Thông báo thuốc</Text>
             <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
@@ -489,6 +533,23 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
                   {" · "}{latestLog.recordedByRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}
                 </Text> : null;
               })()}
+              {(() => {
+                const sourcePrescription = prescriptions?.find(record => record.linkedMedicationIds.includes(item.id));
+                if (!sourcePrescription) return null;
+                const loading = sourceImageLoading?.scope === scope && sourceImageLoading.prescriptionId === sourcePrescription.id;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!!sourceImageLoading && sourceImageLoading.scope === scope}
+                    style={styles.sourceImageButton}
+                    onPress={() => void openSourceImage(sourcePrescription, item.name)}
+                  >
+                    {loading
+                      ? <ActivityIndicator color={colors.primaryDark} />
+                      : <Text style={styles.sourceImageButtonText}>Xem ảnh đơn thuốc gốc</Text>}
+                  </Pressable>
+                );
+              })()}
               <View style={styles.actions}>
                 {item.status === "active" && <Pressable disabled={busy} style={styles.secondaryButton} onPress={openSchedule}><Text style={styles.secondaryText}>Xác nhận theo lịch</Text></Pressable>}
                 <Pressable style={styles.secondaryButton} onPress={() => openEdit(item)}><Text style={styles.secondaryText}>{family ? "Đề xuất chỉnh sửa" : "Chỉnh sửa"}</Text></Pressable>
@@ -544,6 +605,30 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
             <Pressable disabled={busy} style={[styles.primaryButton, busy && styles.disabled]} onPress={() => void submit()}><Text style={styles.primaryText}>{busy ? "Đang xử lý..." : family ? "Gửi đề xuất" : "Lưu thuốc"}</Text></Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={!!sourceImage && sourceImage.scope === scope}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSourceImage(null)}
+      >
+        <View style={styles.imageModalBackdrop}>
+          <View style={styles.imageModalCard}>
+            <View style={styles.imageModalHeader}>
+              <View style={styles.flex}>
+                <Text style={styles.imageModalTitle}>Ảnh đơn thuốc gốc</Text>
+                {!!sourceImage?.medicationName && <Text style={styles.muted}>Thuốc: {sourceImage.medicationName}</Text>}
+              </View>
+              <Pressable accessibilityRole="button" onPress={() => setSourceImage(null)}>
+                <Text style={styles.imageModalClose}>Đóng</Text>
+              </Pressable>
+            </View>
+            {sourceImage?.scope === scope && (
+              <Image source={{ uri: sourceImage.uri }} style={styles.sourceImage} resizeMode="contain" />
+            )}
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -678,6 +763,14 @@ const styles = StyleSheet.create({
   tabText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
   tabTextActive: { color: colors.primaryDark },
   medicationCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 15, padding: 12, gap: 6 },
+  sourceImageButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.soft, borderRadius: 10, minHeight: 42, paddingHorizontal: 12, paddingVertical: 9, alignItems: "center", justifyContent: "center", marginTop: 4 },
+  sourceImageButtonText: { color: colors.primaryDark, fontSize: 13, fontWeight: "800" },
+  imageModalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.72)", padding: 12, justifyContent: "center" },
+  imageModalCard: { backgroundColor: colors.surface, borderRadius: 16, padding: 12, height: "92%" },
+  imageModalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 10 },
+  imageModalTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
+  imageModalClose: { color: colors.primary, fontSize: 15, fontWeight: "800", padding: 8 },
+  sourceImage: { flex: 1, width: "100%", minHeight: 300, backgroundColor: "#111111", borderRadius: 8 },
   medicationTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   medicationName: { color: colors.text, fontSize: 17, fontWeight: "800" },
   status: { fontSize: 10, fontWeight: "800", borderRadius: 99, paddingHorizontal: 8, paddingVertical: 5, overflow: "hidden" },

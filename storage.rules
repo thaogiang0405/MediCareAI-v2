@@ -1,0 +1,64 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isElderlyOwner(uid) {
+      let profile = firestore.get(/databases/(default)/documents/users/$(uid)).data;
+      return signedIn()
+        && request.auth.uid == uid
+        && profile is map
+        && profile.uid == uid
+        && profile.primaryRole == 'elderly'
+        && profile.onboardingCompleted == true;
+    }
+
+    function isConnectedCaregiver(uid) {
+      let pairPath = /databases/(default)/documents/connectionPairs/$(request.auth.uid)/seniors/$(uid);
+      // The pair is created only by the elderly owner after Firestore validates
+      // the caregiver role and both participants. Disconnect updates this pair
+      // atomically, so it is the authoritative Storage access check.
+      // Check existence before reading .data: a missing pair must deny access,
+      // not raise a null-value evaluation error.
+      return signedIn()
+        && request.auth.uid != uid
+        && firestore.exists(pairPath)
+        && firestore.get(pairPath).data.status == 'connected'
+        && firestore.get(pairPath).data.connectionId is string;
+    }
+
+    function hasActivePrescriptionRecord(uid, prescriptionId) {
+      let record = firestore.get(/databases/(default)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      return record is map
+        && record.ownerUid == uid
+        && record.status == 'active'
+        && record.storagePath == 'elderlyProfiles/' + uid + '/prescriptions/' + prescriptionId + '/original.jpg';
+    }
+
+    match /elderlyProfiles/{uid}/prescriptions/{prescriptionId}/original.jpg {
+      // Reads require both a current relationship and an active Firestore record.
+      // No long-lived download URL is stored in Firestore or returned by the app.
+      allow read: if signedIn()
+        && hasActivePrescriptionRecord(uid, prescriptionId)
+        && (isElderlyOwner(uid) || isConnectedCaregiver(uid));
+
+      // New prescription uploads are stored as Firestore image chunks.
+      // Storage is read-only for backward compatibility with existing images.
+      allow create: if false;
+
+      allow update: if false;
+
+      // A failed Firestore batch may clean up its unlinked upload. Once the
+      // metadata record exists, client-side deletion is denied.
+      allow delete: if signedIn() && (isElderlyOwner(uid)
+          || (isConnectedCaregiver(uid) && resource.metadata.uploadedByUid == request.auth.uid))
+        && !firestore.exists(/databases/(default)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId));
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

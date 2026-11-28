@@ -212,6 +212,106 @@ service cloud.firestore {
       return hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid);
     }
 
+    function isValidPrescriptionCreate(uid, prescriptionId) {
+      let data = request.resource.data;
+      return (hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid))
+        && data.keys().hasAll([
+          'ownerUid', 'contentType', 'sizeBytes', 'imageChunkCount', 'encoding',
+          'uploadedByUid', 'uploadedByRole', 'source', 'width', 'height',
+          'linkedMedicationIds', 'linkedRequestIds', 'createdAt', 'status'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'contentType', 'sizeBytes', 'imageChunkCount', 'encoding',
+          'uploadedByUid', 'uploadedByRole', 'source', 'width', 'height',
+          'linkedMedicationIds', 'linkedRequestIds', 'createdAt', 'status'
+        ])
+        && data.ownerUid == uid
+        && data.contentType == 'image/jpeg'
+        && data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 8388608
+        && data.imageChunkCount is int && data.imageChunkCount >= 1 && data.imageChunkCount <= 16
+        && data.encoding == 'base64'
+        && data.uploadedByUid == request.auth.uid
+        && data.source is string && data.source in ['camera', 'library']
+        && data.width is int && data.width >= 1 && data.width <= 2800
+        && data.height is int && data.height >= 1 && data.height <= 2800
+        && data.linkedMedicationIds is list && data.linkedMedicationIds.size() <= 10
+        && data.linkedMedicationIds.toSet().size() == data.linkedMedicationIds.size()
+        && data.linkedRequestIds is list && data.linkedRequestIds.size() <= 10
+        && data.linkedRequestIds.toSet().size() == data.linkedRequestIds.size()
+        && data.createdAt == request.time
+        && data.status == 'uploading'
+        && (
+          (
+            hasValidElderlyProfile(uid)
+            && data.uploadedByRole == 'elderly'
+            && data.uploadedByUid == uid
+            && data.linkedMedicationIds.size() >= 1
+            && data.linkedRequestIds.size() == 0
+          )
+          || (
+            hasActiveMedicationConnection(uid)
+            && data.uploadedByRole == 'caregiver'
+            && data.linkedMedicationIds.size() == 0
+            && data.linkedRequestIds.size() >= 1
+          )
+        );
+    }
+
+    function isValidPrescriptionActivation(uid) {
+      return (hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid))
+        && resource.data.status == 'uploading'
+        && resource.data.uploadedByUid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+
+    function canReadPrescriptionChunks(uid, prescriptionId) {
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      return signedIn()
+        && parent is map
+        && (
+          (parent.status == 'active' && canAccessMedicationProfile(uid))
+          || (parent.status == 'uploading' && parent.uploadedByUid == request.auth.uid)
+        );
+    }
+
+    function canDeleteUploadingPrescription(uid, prescriptionId) {
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      return signedIn()
+        && parent is map
+        && parent.status == 'uploading'
+        && parent.uploadedByUid == request.auth.uid;
+    }
+
+    function isValidPrescriptionChunkCreate(uid, prescriptionId, chunkId) {
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      let data = request.resource.data;
+      return signedIn()
+        && (hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid))
+        && parent is map
+        && parent.ownerUid == uid
+        && parent.status == 'uploading'
+        && parent.uploadedByUid == request.auth.uid
+        && parent.imageChunkCount is int
+        && data.keys().hasAll([
+          'ownerUid', 'prescriptionId', 'uploadedByUid', 'index', 'base64', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'prescriptionId', 'uploadedByUid', 'index', 'base64', 'createdAt'
+        ])
+        && data.ownerUid == uid
+        && data.prescriptionId == prescriptionId
+        && data.uploadedByUid == request.auth.uid
+        && data.index is int && data.index >= 0 && data.index < parent.imageChunkCount
+        && chunkId.matches('^[0-9]{4}$')
+        && data.base64 is string
+        && data.base64.size() >= 1 && data.base64.size() <= 716800
+        && data.base64.size() % 4 == 0
+        && data.base64.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && (data.index == parent.imageChunkCount - 1 || data.base64.size() == 716800)
+        && data.createdAt == request.time;
+    }
+
     function isValidMedicationCreate(uid) {
       // Only the elderly owner can directly change the official medication list.
       return hasValidElderlyProfile(uid)
@@ -1071,6 +1171,26 @@ service cloud.firestore {
     // M3.2: an elderly owner may access only their own medication records.
     // A profile role from the UI never grants access; the canonical M2.3
     // `/users/{uid}` document is checked for every operation.
+    match /elderlyProfiles/{uid}/prescriptions/{prescriptionId} {
+      // The parent manifest is activated only after every image chunk has been
+      // uploaded and verified. Legacy active records remain readable.
+      allow get, list: if canAccessMedicationProfile(uid);
+      allow create: if isValidPrescriptionCreate(uid, prescriptionId);
+      allow update: if isValidPrescriptionActivation(uid);
+      allow delete: if signedIn()
+        && resource.data.status == 'uploading'
+        && resource.data.uploadedByUid == request.auth.uid;
+
+      match /imageChunks/{chunkId} {
+        // During upload, only the uploader can inspect private staging chunks.
+        // After activation, the owner and currently connected caregivers can read.
+        allow get, list: if canReadPrescriptionChunks(uid, prescriptionId);
+        allow create: if isValidPrescriptionChunkCreate(uid, prescriptionId, chunkId);
+        allow update: if false;
+        allow delete: if canDeleteUploadingPrescription(uid, prescriptionId);
+      }
+    }
+
     match /elderlyProfiles/{uid}/medications/{medicationId} {
       // Both the owner and a connected caregiver may read; only the owner writes.
       allow get, list: if canAccessMedicationProfile(uid);
