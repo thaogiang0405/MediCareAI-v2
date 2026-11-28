@@ -266,7 +266,7 @@ service cloud.firestore {
     }
 
     function canReadPrescriptionChunks(uid, prescriptionId) {
-      let parent = get(/databases/$(database())/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
       return signedIn()
         && parent is map
         && (
@@ -276,7 +276,7 @@ service cloud.firestore {
     }
 
     function canDeleteUploadingPrescription(uid, prescriptionId) {
-      let parent = get(/databases/$(database())/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
       return signedIn()
         && parent is map
         && parent.status == 'uploading'
@@ -284,7 +284,7 @@ service cloud.firestore {
     }
 
     function isValidPrescriptionChunkCreate(uid, prescriptionId, chunkId) {
-      let parent = get(/databases/$(database())/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
+      let parent = get(/databases/$(database)/documents/elderlyProfiles/$(uid)/prescriptions/$(prescriptionId)).data;
       let data = request.resource.data;
       return signedIn()
         && (hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid))
