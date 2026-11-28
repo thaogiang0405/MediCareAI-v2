@@ -69,7 +69,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   const ready=logs!==null&&(past||medications!==null);
   const history=(logs??[]).filter(log=>past||!doses.some(d=>d.id===log.id));
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(false);},[]);
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;speechVersion.current++;void Speech.stop().catch(()=>{});};},[]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;void Speech.stop().catch(()=>{});};},[]);
   useFocusEffect(useCallback(()=>()=>{stopSpeech();},[stopSpeech]));
   function chooseDate(value:string){if(validDate(value)){stopSpeech();setDate(value);setExpanded(null);setCalendar(false);}}
   async function speak(){

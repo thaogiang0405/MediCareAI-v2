@@ -50,10 +50,13 @@ function PrescriptionContent({
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
   const [chosenUid, setChosenUid] = useState(requestedUid);
   const [connectionError, setConnectionError] = useState("");
-  const [records, setRecords] = useState<PrescriptionRecord[] | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [loadingId, setLoadingId] = useState("");
-  const [image, setImage] = useState<{ id: string; uri: string } | null>(null);
+  const [archiveState, setArchiveState] = useState<{
+    seniorUid: string;
+    records: PrescriptionRecord[] | null;
+    error: string;
+  } | null>(null);
+  const [loading, setLoading] = useState<{ seniorUid: string; id: string } | null>(null);
+  const [image, setImage] = useState<{ seniorUid: string; id: string; uri: string } | null>(null);
 
   useEffect(() => {
     if (!family) return;
@@ -67,7 +70,6 @@ function PrescriptionContent({
     }, () => {
       setConnections(null);
       setConnectionError("Không thể tải danh sách kết nối. Hãy kiểm tra mạng và thử lại.");
-      setRecords(null);
       setImage(null);
     });
   }, [family, user.uid]);
@@ -78,31 +80,34 @@ function PrescriptionContent({
   const seniorUid = family ? selectedConnection?.seniorUid ?? "" : user.uid;
 
   useEffect(() => {
-    setImage(null);
-    setRecords(null);
-    setLoadError("");
     if (!seniorUid) return;
     return watchPrescriptions(seniorUid, value => {
-      setRecords(value);
-      setLoadError("");
+      setArchiveState({ seniorUid, records: value, error: "" });
     }, error => {
-      setRecords(null);
       setImage(null);
-      setLoadError(prescriptionErrorMessage(error));
+      setArchiveState({ seniorUid, records: null, error: prescriptionErrorMessage(error) });
     });
   }, [seniorUid]);
 
+  // Keep snapshots scoped to the selected profile so an old profile is never
+  // briefly displayed while the next Firestore listener is starting.
+  const currentArchive = archiveState?.seniorUid === seniorUid ? archiveState : null;
+  const records = currentArchive?.records ?? null;
+  const loadError = currentArchive?.error ?? "";
+  const loadingId = loading?.seniorUid === seniorUid ? loading.id : "";
+
   async function openImage(record: PrescriptionRecord) {
     if (loadingId) return;
-    setLoadingId(record.id);
+    const targetUid = seniorUid;
+    setLoading({ seniorUid: targetUid, id: record.id });
     try {
-      const uri = await loadPrescriptionImage(user, profile, seniorUid, record);
-      setImage({ id: record.id, uri });
+      const uri = await loadPrescriptionImage(user, profile, targetUid, record);
+      setImage({ seniorUid: targetUid, id: record.id, uri });
     } catch (error) {
       Alert.alert("Ảnh đơn thuốc", prescriptionErrorMessage(error));
       setImage(null);
     } finally {
-      setLoadingId("");
+      setLoading(current => current?.seniorUid === targetUid && current.id === record.id ? null : current);
     }
   }
 
@@ -177,7 +182,7 @@ function PrescriptionContent({
         )}
       </ScrollView>
 
-      <Modal visible={!!image} transparent animationType="fade" onRequestClose={() => setImage(null)}>
+      <Modal visible={!!image && image.seniorUid === seniorUid} transparent animationType="fade" onRequestClose={() => setImage(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -186,7 +191,7 @@ function PrescriptionContent({
                 <Text style={styles.close}>Đóng</Text>
               </Pressable>
             </View>
-            {image && <Image source={{ uri: image.uri }} style={styles.fullImage} resizeMode="contain" />}
+            {image?.seniorUid === seniorUid && <Image source={{ uri: image.uri }} style={styles.fullImage} resizeMode="contain" />}
           </View>
         </View>
       </Modal>
