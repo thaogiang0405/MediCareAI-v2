@@ -104,12 +104,16 @@ test("elderly owner and active caregiver can upload and view the same private pr
   const ownerReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("s1"), caregiverPath)));
   const caregiverReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("f1"), caregiverPath)));
   const caregiverReadsOwnerImage = await assertSucceeds(getBytes(ref(bucket("f1"), ownerPath)));
-  if (
-    ownerReadsCaregiverImage.length !== 4
-    || caregiverReadsCaregiverImage.length !== 4
-    || caregiverReadsOwnerImage.length !== 4
-  ) {
-    throw new Error("Expected the elderly owner and active caregiver to read each other's prescription uploads.");
+  const actualLengths = {
+    ownerReadsCaregiverImage: ownerReadsCaregiverImage.length,
+    caregiverReadsCaregiverImage: caregiverReadsCaregiverImage.length,
+    caregiverReadsOwnerImage: caregiverReadsOwnerImage.length,
+  };
+  if (Object.values(actualLengths).some(length => length !== 4)) {
+    throw new Error(
+      "Expected each participant to read the exact 4 uploaded bytes. Actual lengths: "
+      + JSON.stringify(actualLengths),
+    );
   }
 });
 

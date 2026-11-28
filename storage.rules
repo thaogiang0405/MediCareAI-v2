@@ -16,15 +16,17 @@ service firebase.storage {
     }
 
     function isConnectedCaregiver(uid) {
-      let pair = firestore.get(/databases/(default)/documents/connectionPairs/$(request.auth.uid)/seniors/$(uid)).data;
+      let pairPath = /databases/(default)/documents/connectionPairs/$(request.auth.uid)/seniors/$(uid);
       // The pair is created only by the elderly owner after Firestore validates
       // the caregiver role and both participants. Disconnect updates this pair
       // atomically, so it is the authoritative Storage access check.
+      // Check existence before reading .data: a missing pair must deny access,
+      // not raise a null-value evaluation error.
       return signedIn()
         && request.auth.uid != uid
-        && pair is map
-        && pair.status == 'connected'
-        && pair.connectionId is string;
+        && firestore.exists(pairPath)
+        && firestore.get(pairPath).data.status == 'connected'
+        && firestore.get(pairPath).data.connectionId is string;
     }
 
     function hasActivePrescriptionRecord(uid, prescriptionId) {
