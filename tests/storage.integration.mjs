@@ -104,10 +104,11 @@ test("elderly owner and active caregiver can upload and view the same private pr
   const ownerReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("s1"), caregiverPath)));
   const caregiverReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("f1"), caregiverPath)));
   const caregiverReadsOwnerImage = await assertSucceeds(getBytes(ref(bucket("f1"), ownerPath)));
+  // Firebase Storage getBytes() returns an ArrayBuffer, which uses byteLength.
   const actualLengths = {
-    ownerReadsCaregiverImage: ownerReadsCaregiverImage.length,
-    caregiverReadsCaregiverImage: caregiverReadsCaregiverImage.length,
-    caregiverReadsOwnerImage: caregiverReadsOwnerImage.length,
+    ownerReadsCaregiverImage: ownerReadsCaregiverImage.byteLength,
+    caregiverReadsCaregiverImage: caregiverReadsCaregiverImage.byteLength,
+    caregiverReadsOwnerImage: caregiverReadsOwnerImage.byteLength,
   };
   if (Object.values(actualLengths).some(length => length !== 4)) {
     throw new Error(
