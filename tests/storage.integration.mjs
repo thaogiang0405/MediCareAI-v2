@@ -55,6 +55,25 @@ async function seedConnectedPair() {
   });
 }
 
+async function seedLegacyStorageObject(path, bytes, metadata) {
+  await env.withSecurityRulesDisabled(async context => {
+    await uploadBytes(ref(context.storage(), path), bytes, {
+      contentType: "image/jpeg",
+      customMetadata: metadata,
+    });
+  });
+}
+
+async function seedLegacyPrescriptionMetadata(ownerUid, id, uploaderUid, role, source = "camera") {
+  await env.withSecurityRulesDisabled(async context => {
+    const store = context.firestore();
+    await setDoc(
+      doc(store, "elderlyProfiles", ownerUid, "prescriptions", id),
+      prescriptionData(ownerUid, id, uploaderUid, role, source),
+    );
+  });
+}
+
 function customMetadata(ownerUid, uploaderUid, prescriptionId, source = "camera") {
   return { ownerUid, uploadedByUid: uploaderUid, prescriptionId, source };
 }
@@ -78,28 +97,16 @@ function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera") {
   };
 }
 
-test("elderly owner and active caregiver can upload and view the same private prescription image", async () => {
+test("legacy Storage images remain readable by the owner and active caregiver", async () => {
   await seedConnectedPair();
   const bytes = new Uint8Array([255, 216, 255, 217]);
   const ownerPath = pathFor("s1", "owner-image");
-  await assertSucceeds(uploadBytes(ref(bucket("s1"), ownerPath), bytes, {
-    contentType: "image/jpeg",
-    customMetadata: customMetadata("s1", "s1", "owner-image"),
-  }));
-  await assertSucceeds(setDoc(
-    doc(db("s1"), "elderlyProfiles", "s1", "prescriptions", "owner-image"),
-    prescriptionData("s1", "owner-image", "s1", "elderly"),
-  ));
+  await seedLegacyStorageObject(ownerPath, bytes, customMetadata("s1", "s1", "owner-image"));
+  await seedLegacyPrescriptionMetadata("s1", "owner-image", "s1", "elderly");
 
   const caregiverPath = pathFor("s1", "caregiver-image");
-  await assertSucceeds(uploadBytes(ref(bucket("f1"), caregiverPath), bytes, {
-    contentType: "image/jpeg",
-    customMetadata: customMetadata("s1", "f1", "caregiver-image", "library"),
-  }));
-  await assertSucceeds(setDoc(
-    doc(db("f1"), "elderlyProfiles", "s1", "prescriptions", "caregiver-image"),
-    prescriptionData("s1", "caregiver-image", "f1", "caregiver", "library"),
-  ));
+  await seedLegacyStorageObject(caregiverPath, bytes, customMetadata("s1", "f1", "caregiver-image", "library"));
+  await seedLegacyPrescriptionMetadata("s1", "caregiver-image", "f1", "caregiver", "library");
 
   const ownerReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("s1"), caregiverPath)));
   const caregiverReadsCaregiverImage = await assertSucceeds(getBytes(ref(bucket("f1"), caregiverPath)));
@@ -121,14 +128,8 @@ test("elderly owner and active caregiver can upload and view the same private pr
 test("unconnected users and disconnected caregivers cannot read prescription images", async () => {
   await seedConnectedPair();
   const path = pathFor("s1", "shared-image");
-  await assertSucceeds(uploadBytes(ref(bucket("s1"), path), new Uint8Array([1, 2, 3, 4]), {
-    contentType: "image/jpeg",
-    customMetadata: customMetadata("s1", "s1", "shared-image"),
-  }));
-  await assertSucceeds(setDoc(
-    doc(db("s1"), "elderlyProfiles", "s1", "prescriptions", "shared-image"),
-    prescriptionData("s1", "shared-image", "s1", "elderly"),
-  ));
+  await seedLegacyStorageObject(path, new Uint8Array([1, 2, 3, 4]), customMetadata("s1", "s1", "shared-image"));
+  await seedLegacyPrescriptionMetadata("s1", "shared-image", "s1", "elderly");
   await assertFails(getBytes(ref(bucket("s2"), path)));
   await assertSucceeds(env.withSecurityRulesDisabled(async context => {
     const store = context.firestore();
@@ -145,7 +146,7 @@ test("unconnected users and disconnected caregivers cannot read prescription ima
   await assertSucceeds(getBytes(ref(bucket("s1"), path)));
 });
 
-test("Storage rejects non-JPEG, oversized, and unrelated upload paths", async () => {
+test("new prescription uploads are disabled in Storage after migration to Firestore chunks", async () => {
   await seedConnectedPair();
   const bytes = new Uint8Array([1, 2, 3, 4]);
   await assertFails(uploadBytes(ref(bucket("s1"), pathFor("s1", "png-image")), bytes, {
@@ -166,9 +167,6 @@ test("Storage rejects non-JPEG, oversized, and unrelated upload paths", async ()
 test("caregiver may clean up only their own orphan upload before a Firestore record exists", async () => {
   await seedConnectedPair();
   const orphanPath = pathFor("s1", "orphan-image");
-  await assertSucceeds(uploadBytes(ref(bucket("f1"), orphanPath), new Uint8Array([1, 2, 3, 4]), {
-    contentType: "image/jpeg",
-    customMetadata: customMetadata("s1", "f1", "orphan-image"),
-  }));
+  await seedLegacyStorageObject(orphanPath, new Uint8Array([1, 2, 3, 4]), customMetadata("s1", "f1", "orphan-image"));
   await assertSucceeds(deleteObject(ref(bucket("f1"), orphanPath)));
 });

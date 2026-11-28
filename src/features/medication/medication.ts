@@ -516,25 +516,12 @@ export async function createMedicationRequest(
 function attachPrescriptionMetadata(
   batch: ReturnType<typeof writeBatch>,
   seniorUid: string,
-  profile: Profile,
   upload: PrescriptionUpload,
-  linkedMedicationIds: string[],
-  linkedRequestIds: string[],
 ) {
-  const uploadedByRole = profile.role === "senior" ? "elderly" : "caregiver";
-  batch.set(doc(database(), "elderlyProfiles", seniorUid, "prescriptions", upload.id), {
-    ownerUid: seniorUid,
-    storagePath: upload.storagePath,
-    contentType: "image/jpeg",
-    sizeBytes: upload.sizeBytes,
-    uploadedByUid: profile.uid,
-    uploadedByRole,
-    source: upload.source,
-    width: upload.width,
-    height: upload.height,
-    linkedMedicationIds,
-    linkedRequestIds,
-    createdAt: serverTimestamp(),
+  // The upload helper creates the manifest and image chunks in a private
+  // "uploading" state. This final update makes the archive visible atomically
+  // with the medication records or caregiver proposals.
+  batch.update(doc(database(), "elderlyProfiles", seniorUid, "prescriptions", upload.id), {
     status: "active",
   });
 }
@@ -547,11 +534,13 @@ export async function createMedicationsFromPrescription(
     || drafts.some(draft => medicationValidationError(draft) !== null)) throw new Error("invalid-request");
 
   const db = database();
-  const upload = image ? await uploadPrescriptionImage(user, profile, seniorUid, image) : null;
+  const medicationRefs = drafts.map(() => doc(medicationCollection(seniorUid)));
+  const upload = image
+    ? await uploadPrescriptionImage(user, profile, seniorUid, image, medicationRefs.map(item => item.id), [])
+    : null;
   try {
     const batch = writeBatch(db);
-    const medicationRefs = drafts.map(() => doc(medicationCollection(seniorUid)));
-    if (upload) attachPrescriptionMetadata(batch, seniorUid, profile, upload, medicationRefs.map(item => item.id), []);
+    if (upload) attachPrescriptionMetadata(batch, seniorUid, upload);
     drafts.forEach((draft, index) => batch.set(medicationRefs[index], {
       ...draft, ownerUid: seniorUid, createdByUid: user.uid, updatedByUid: user.uid,
       status: "active", deletedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), revision: 1,
@@ -572,12 +561,14 @@ export async function createMedicationRequestsFromPrescription(
     || drafts.some(draft => medicationValidationError(draft) !== null)) throw new Error("invalid-request");
 
   const db = database();
-  const upload = image ? await uploadPrescriptionImage(user, profile, seniorUid, image) : null;
+  const requestRefs = drafts.map(() => doc(requestCollection(seniorUid)));
+  const notificationRefs = drafts.map(() => doc(notificationCollection(seniorUid)));
+  const upload = image
+    ? await uploadPrescriptionImage(user, profile, seniorUid, image, [], requestRefs.map(item => item.id))
+    : null;
   try {
     const batch = writeBatch(db);
-    const requestRefs = drafts.map(() => doc(requestCollection(seniorUid)));
-    const notificationRefs = drafts.map(() => doc(notificationCollection(seniorUid)));
-    if (upload) attachPrescriptionMetadata(batch, seniorUid, profile, upload, [], requestRefs.map(item => item.id));
+    if (upload) attachPrescriptionMetadata(batch, seniorUid, upload);
     drafts.forEach((draft, index) => {
       const medicationName = draft.name.trim().slice(0, 120);
       batch.set(requestRefs[index], {
