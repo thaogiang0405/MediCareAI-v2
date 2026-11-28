@@ -84,7 +84,7 @@ function PrescriptionContent({
     return watchPrescriptions(seniorUid, value => {
       setArchiveState({ seniorUid, records: value, error: "" });
     }, error => {
-      setImage(null);
+      setImage(current => current?.seniorUid === seniorUid ? null : current);
       setArchiveState({ seniorUid, records: null, error: prescriptionErrorMessage(error) });
     });
   }, [seniorUid]);
@@ -105,7 +105,7 @@ function PrescriptionContent({
       setImage({ seniorUid: targetUid, id: record.id, uri });
     } catch (error) {
       Alert.alert("Ảnh đơn thuốc", prescriptionErrorMessage(error));
-      setImage(null);
+      setImage(current => current?.seniorUid === targetUid ? null : current);
     } finally {
       setLoading(current => current?.seniorUid === targetUid && current.id === record.id ? null : current);
     }
