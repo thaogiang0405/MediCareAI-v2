@@ -71,7 +71,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0);
-  const callActiveRef=useRef(false),segmentStartedAt=useRef(0),speechDetected=useRef(false),silenceStartedAt=useRef(0);
+  const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
@@ -110,17 +110,18 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       recordingRef.current=true;setRecording(true);
       if(forCall){
         setCallPhase("listening");
-        segmentStartedAt.current=Date.now();speechDetected.current=false;silenceStartedAt.current=0;
+        speechDetected.current=false;silenceDurationMs.current=0;
         meterTimer.current=setInterval(()=>{
           if(!callActiveRef.current||!recordingRef.current)return;
-          const elapsed=Date.now()-segmentStartedAt.current;
-          let meter:number|undefined;
-          try{meter=recorder.getStatus().metering;}catch{}
+          let status;
+          try{status=recorder.getStatus();}catch{return;}
+          const elapsed=status.durationMillis;
+          const meter=status.metering;
           if(typeof meter==="number"){
-            if(meter>-42){speechDetected.current=true;silenceStartedAt.current=0;}
+            if(meter>-42){speechDetected.current=true;silenceDurationMs.current=0;}
             else if(speechDetected.current&&elapsed>900){
-              if(!silenceStartedAt.current)silenceStartedAt.current=Date.now();
-              if(Date.now()-silenceStartedAt.current>=1100)void stopRecording(true);
+              silenceDurationMs.current+=250;
+              if(silenceDurationMs.current>=1100)void stopRecording(true);
             }
           }
           if(elapsed>=20_000)void stopRecording(true);
