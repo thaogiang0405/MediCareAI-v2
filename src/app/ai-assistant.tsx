@@ -74,21 +74,9 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
     return()=>listener.remove();
   },[clear]);
-  // Pair listener clears the entire chat on revocation, a cache-only snapshot, or reconnection.
-  useEffect(()=>{
-    if(profile.role!=="family"||!scope.connectionId||!services)return;
-    return onSnapshot(
-      // Only the already-selected connection document; existing Rules enforce participant access.
-      query(collection(services.db,"connections"),where("familyUid","==",profile.uid)),
-      {includeMetadataChanges:true},
-      snap=>{
-        const row=snap.docs.find(d=>d.id===scope.connectionId);
-        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites||!row||row.data().status!=="connected"||row.data().seniorUid!==scope.seniorUid)clear();
-      },()=>clear());
-  },[profile.role,profile.uid,scope.connectionId,scope.seniorUid,clear]);
-
   function add(item:Omit<Message,"id">){
-    setMessages(items=>[...items,{...item,id:++ids.current}].slice(-30));
+    const id=++ids.current;
+    setMessages(items=>[...items,{...item,id}].slice(-30));
   }
   async function send(value:string,retry=false){
     const question=value.trim();
