@@ -3,8 +3,8 @@ const proxyUrl=(process.env.EXPO_PUBLIC_MEDICARE_AI_PROXY_URL??"").trim().replac
 const proxyToken=(process.env.EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN??"").trim();
 export function getAssistantSetupError():string|null {
   if(!__DEV__) return "AI qua mạng nội bộ chỉ hỗ trợ bản thử nghiệm.";
-  const match=/^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(proxyUrl);
-  if(!match) return "Cần cấu hình địa chỉ proxy IPv4 nội bộ trong .env.";
+  const match=/^https:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(proxyUrl);
+  if(!match) return "Cần cấu hình HTTPS của proxy AI trong .env.";
   const [a,b,c,d,port]=match.slice(1).map(Number);
   if([a,b,c,d].some(n=>n>255)||port<1024||port>65535||!(a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168))) return "Chỉ hỗ trợ địa chỉ proxy mạng LAN riêng.";
   if(!/^[A-Za-z0-9_-]{43}$/.test(proxyToken)) return "Cần cập nhật token thử nghiệm của proxy trong .env.";
