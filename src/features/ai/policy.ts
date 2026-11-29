@@ -299,7 +299,7 @@ export function classify(text: string): Intent {
   if(hasAnyPhrase(q,["tiep theo","ke tiep","lieu sau","sap den gio","gio uong tiep","khi nao uong tiep","lieu nao tiep"])){
     return {kind:"data",action:"next"};
   }
-  if(hasAnyPhrase(q,["qua gio","tre gio","bi tre gio","da den gio chua uong","lieu qua gio"])){
+  if(hasAnyPhrase(q,["qua gio","tre gio","bi tre gio","da den gio chua uong","da den gio nhung chua uong","lieu qua gio"])){
     return {kind:"data",action:"overdue"};
   }
   if(hasAnyPhrase(q,["chua xac nhan","chua uong","con bao nhieu lieu","con lieu nao","con phai uong","lieu nao con lai","chua danh dau"])){
