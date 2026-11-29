@@ -145,6 +145,12 @@ test("polite natural-language wrappers are accepted",()=>{
   expectTopic("Tôi muốn hỏi cách bật nhắc nhở uống thuốc với","reminders");
 });
 
+test("negated self-harm wording does not trigger emergency but is not sent to free chat",()=>{
+  const result=classify("Tôi không muốn tự tử");
+  assert.equal(result.kind,"safe");
+  assert.notEqual(result.text,emergency);
+});
+
 test("safe everyday conversation is routed to the local conversational model",()=>{
   for(const q of [
     "Xin chào MediCare",
