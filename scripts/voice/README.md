@@ -23,7 +23,7 @@
    - `EXPO_PUBLIC_MEDICARE_VOICE_URL=https://<Wi-Fi-IP>:8766`
    - `EXPO_PUBLIC_MEDICARE_VOICE_TOKEN=<temporary-token>`
 8. Keep Ollama running with `qwen3:4b-instruct`. In a second CMD, run `npm run ai:proxy` and copy its temporary token into the local `.env`:
-   - `EXPO_PUBLIC_MEDICARE_AI_PROXY_URL=http://<Wi-Fi-IP>:8765`
+   - `EXPO_PUBLIC_MEDICARE_AI_PROXY_URL=https://<Wi-Fi-IP>:8765`
    - `EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN=<temporary-token>`
 9. Restart Expo with `npx expo start --lan --clear`. The iPhone and laptop must be on the same trusted Wi-Fi network.
 
@@ -31,7 +31,7 @@
 
 - Use only a trusted private Wi-Fi network. The Whisper certificate is issued for the laptop's current LAN IP and must be regenerated if that IP changes.
 - Do not expose ports 8765 or 8766 to the Internet or configure router port forwarding.
-- The Ollama proxy uses HTTP and a temporary bearer token for local development only. Conversation text is visible to devices on the trusted LAN; do not use this setup for production or discuss credentials, identifiers, or sensitive personal information.
+- The Ollama proxy also uses the IP-specific mkcert certificate over HTTPS and a temporary bearer token for local development only. Conversation text is encrypted in transit but remains on the trusted LAN and is processed by Ollama on the laptop; do not use this setup for production or discuss credentials, identifiers, or sensitive personal information.
 - The temporary bearer tokens are bundled into the Expo development app and are not production authentication.
 - Never commit `scripts/voice/certs/`, private keys, `.env`, recordings, or transcripts.
 - Do not bypass TLS verification. If the iPhone does not trust the Whisper certificate, fix the certificate/profile setup instead.
