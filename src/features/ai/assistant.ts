@@ -36,7 +36,7 @@ export async function sendAssistantConversation(
   if(!response.ok) throw new Error("assistant-unavailable");
   const result=await response.json() as {reply?:unknown};
   const reply=typeof result.reply==="string"?result.reply.trim():"";
-  if(!reply||reply.length>1200||/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(reply)) {
+  if(!reply||reply.length>1200||/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(reply)) {
     throw new Error("assistant-invalid-response");
   }
   return reply;
