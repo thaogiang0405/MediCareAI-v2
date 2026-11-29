@@ -165,6 +165,18 @@ async function handle(req, res) {
   }
 }
 
+function getLanIPv4Addresses() {
+  const found = [];
+  for (const [name, addresses] of Object.entries(networkInterfaces())) {
+    for (const item of addresses || []) {
+      if (item.family === "IPv4" && !item.internal && item.address.startsWith("192.168.") && isPrivateIPv4(item.address)) {
+        found.push({ name, address: item.address });
+      }
+    }
+  }
+  return found;
+}
+
 const server = createServer((req, res) => {
   void handle(req, res).catch(() => {
     if (!res.headersSent && !res.destroyed) sendJson(res, 500, { error: "internal-error" });
@@ -179,7 +191,14 @@ server.on("error", error => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log("\nMediCare AI local proxy is running.");
   console.log("Port:", PORT);
-  console.log("Health check: http://192.168.1.15:" + PORT + "/health");
+  const addresses = getLanIPv4Addresses();
+  if (addresses.length) {
+    for (const item of addresses) {
+      console.log("Health check (" + item.name + "): http://" + item.address + ":" + PORT + "/health");
+    }
+  } else {
+    console.log("Find the active Wi-Fi IPv4 address with ipconfig, then open http://<IPv4>:" + PORT + "/health");
+  }
   console.log("Model:", MODEL);
   console.log("\nTemporary development token (copy it; it changes each time the proxy restarts):");
   console.log(TOKEN);
