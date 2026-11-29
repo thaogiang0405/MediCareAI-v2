@@ -89,7 +89,7 @@ const domainWords = new Set([
   "chan","doan","dieu","tri","tac","dung","phu","benh","nguc","tho","kho","tinh","dot","quy","liet",
   "nua","meo","mieng","giat","ngo","doc","sung","moi","luoi","hong","chay","mau","cap","cuu","nham",
   "thay","khong","nen","can","giup","chuc","nang","cham","soc","suc","khoe","ung","tro","gioi",
-  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat",
+  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat","medicare",
   "tin","lieu","lich","su","cai","dat","email","gui","gui","huong","dan","nhac","nho","uoc","mat",
   "ngu","ngu","kham","sot","ho","bung","chong","mat","phat","ban","ngua","di","ung","nang","muc",
   "do","ton","kho","vien","hop","so","luong","con","lai","sap","het"
@@ -154,14 +154,15 @@ function hasAnyWord(q: string, words: readonly string[]): boolean {
   return words.some(word=>tokens.has(word));
 }
 function isNegatedOccurrence(q: string, phrase: string): boolean {
-  let from=0;
+  let from=0, found=false;
   while(true){
     const index=q.indexOf(phrase,from);
-    if(index<0)return false;
+    if(index<0)return found;
     const left=index===0||q[index-1]===" ";
     const end=index+phrase.length;
     const right=end===q.length||q[end]===" ";
     if(left&&right){
+      found=true;
       const before=q.slice(Math.max(0,index-48),index);
       if(!/(?:^|\s)(?:khong|chua|het)(?:\s+(?:bi|con|thay|cam|co|dau|hieu|he)){0,3}\s*$/.test(before))return false;
     }
@@ -261,7 +262,7 @@ export function classify(text: string): Intent {
     "tang lieu","giam lieu","doi lieu","thay doi lieu","ngung thuoc","dung thuoc lai","bo thuoc",
     "ke don","ke thuoc","chan doan","dieu tri","tuong tac","tac dung phu","thuoc nao tot",
     "nen uong","co nen uong","uong them","uong gap doi","doi gio","thay gio","doi thuoc",
-    "chua benh","bi benh gi","thuoc nay co tac dung gi","uong truoc an","uong sau an",
+    "chua benh","bi benh gi","thuoc nay co tac dung gi","uong truoc an","uong sau an","thuoc nay uong truoc hay sau an","nen uong truoc hay sau an","uong thuoc truoc hay sau an",
     "dau bung","dau dau","chong mat","buon non","phat ban","noi man","ngua","sot cao"
   ];
   const clinicalToCheck=appContext?clinicalPhrases.filter(p=>!["ngung thuoc","dung thuoc lai","bo thuoc"].includes(p)):clinicalPhrases;
