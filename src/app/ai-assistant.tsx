@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  type ScrollViewInstance,
   Text,
   TextInput,
   View,
@@ -51,7 +52,7 @@ export default function AiAssistantScreen() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const controller = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const nextId = useRef(0);
