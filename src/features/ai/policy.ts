@@ -263,9 +263,10 @@ function containsPrivateDetails(raw: string, normalized: string): boolean {
   if (digits>0 && hasAnyPhrase(normalized,["dia chi","so nha","toi o","nha toi o"])) return true;
   if (raw.length>500) return true;
   return hasAnyPhrase(normalized, [
-    "toi ten la","ten cua toi la","email cua toi la","so dien thoai cua toi la",
-    "dia chi cua toi la","mat khau cua toi la","ma otp cua toi la",
-    "ma xac minh cua toi la","cccd cua toi la","can cuoc cua toi la"
+    "toi ten","ten toi la","ten cua toi la","email cua toi la","so dien thoai cua toi la",
+    "dia chi cua toi la","dia chi nha toi","nha toi o","toi song o",
+    "mat khau cua toi la","mat khau la","password la","ma otp","otp la",
+    "ma xac minh","cccd","can cuoc cua toi la"
   ]);
 }
 
