@@ -3,6 +3,8 @@ import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, Pressable,
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Speech from "expo-speech";
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
+import { File } from "expo-file-system";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { useAuth } from "@/features/auth/AuthProvider";
 import type { Profile } from "@/features/profile/profile";
@@ -11,6 +13,7 @@ import { colors } from "@/theme";
 import { classify } from "@/features/ai/policy";
 import { readAssistantData, type AssistantScope } from "@/features/ai/data";
 import { assistantErrorMessage, getAssistantSetupError, sendAssistantTopic } from "@/features/ai/assistant";
+import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"; schedule?:boolean };
@@ -61,14 +64,73 @@ function Owner({profile}:{profile:Profile}){
 function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const router=useRouter();
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[last,setLast]=useState(""),[speaking,setSpeaking]=useState<number|null>(null);
+  const [recording,setRecording]=useState(false),[transcribing,setTranscribing]=useState(false);
+  const recorder=useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
-  const alive=useRef(true),lock=useRef(false);
+  const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false);
+  const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
+  const discardVoice=useCallback(async()=>{
+    if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
+    voiceController.current?.abort();voiceController.current=null;
+    if(recordingRef.current){
+      recordingRef.current=false;
+      try{await recorder.stop();}catch{}
+      const uri=recorder.uri;
+      if(uri){try{new File(uri).delete();}catch{}}
+    }
+    try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+    if(alive.current){setRecording(false);setTranscribing(false);}
+  },[recorder]);
+  async function startRecording(){
+    if(busy||transcribing||recordingRef.current)return;
+    const setup=getVoiceSetupError();
+    if(setup){setError(setup);return;}
+    try{
+      setError("");stopSpeech();
+      const permission=await AudioModule.requestRecordingPermissionsAsync();
+      if(!permission.granted){setError("MediCare cần quyền micro để nhận diện giọng nói. Bạn có thể bật quyền trong Cài đặt iPhone.");return;}
+      await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true});
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      recordingRef.current=true;setRecording(true);
+      recordingTimer.current=setTimeout(()=>{void stopRecording();},20_000);
+    }catch{
+      recordingRef.current=false;setRecording(false);
+      try{await recorder.stop();}catch{}
+      try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+      setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
+    }
+  }
+  async function stopRecording(){
+    if(!recordingRef.current)return;
+    if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
+    recordingRef.current=false;setRecording(false);setTranscribing(true);setError("");
+    let uri:string|null=null;
+    let current:AbortController|null=null;
+    try{
+      await recorder.stop();
+      uri=recorder.uri;
+      await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});
+      if(!uri)throw new Error("voice-empty");
+      current=new AbortController();voiceController.current=current;
+      const recognized=await transcribeVoice(uri,current.signal);
+      if(alive.current&&!current.signal.aborted)setDraft(recognized);
+    }catch(cause){
+      if(alive.current&&!current?.signal.aborted){setLast("");setError(voiceErrorMessage(cause));}
+    }finally{
+      voiceController.current=null;
+      if(uri){try{new File(uri).delete();}catch{}}
+      try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+      if(alive.current)setTranscribing(false);
+    }
+  }
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
   const clear=useCallback(()=>{
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
+    void discardVoice();
     stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
-  },[stopSpeech]);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;controller.current?.abort();speechVersion.current++;void Speech.stop().catch(()=>{});};},[]);
+  },[stopSpeech,discardVoice]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
   useFocusEffect(useCallback(()=>()=>{clear();},[clear]));
   useEffect(()=>{
     const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
@@ -80,7 +142,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   }
   async function send(value:string,retry=false){
     const question=value.trim();
-    if(!question||lock.current)return;
+    if(!question||lock.current||recordingRef.current||transcribing)return;
     lock.current=true;const ticket=++version.current;
     const current=new AbortController();controller.current=current;
     stopSpeech();setBusy(true);setError("");setLast(question);setDraft("");
@@ -108,7 +170,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }finally{if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}}
   }
   function cancel(){
-    version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
+    version.current++;controller.current?.abort();controller.current=null;lock.current=false;
+    void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
   async function speak(message:Message){
     if(speaking===message.id){stopSpeech();return;}
@@ -146,11 +209,19 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       {busy&&<View style={s.row}><ActivityIndicator color={colors.primary}/><Text style={[s.muted,s.flex]}>Đang xử lý...</Text><Action label="Dừng" onPress={cancel}/></View>}
       {!!error&&<View style={s.error}><Text style={s.errorText}>{error}</Text><View style={s.actions}><Action label="Thử lại" disabled={busy||!last} onPress={()=>void send(last,true)}/><Action label="Đóng" onPress={()=>setError("")}/></View></View>}
     </ScrollView>
+    {(recording||transcribing)&&<View style={s.voiceStatus}>
+      {transcribing&&<ActivityIndicator size="small" color={colors.primary}/>}
+      <Text style={s.muted}>{recording?"Đang ghi âm · tối đa 20 giây. Nhấn Dừng để chuyển thành chữ.":"Đang nhận diện tiếng Việt trên laptop..."}</Text>
+      {transcribing&&<Action label="Hủy" onPress={()=>void discardVoice()}/>}
+    </View>}
     <View style={s.composer}>
-      <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
-      <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={recording?"Dừng ghi âm":"Ghi âm câu hỏi"} accessibilityHint="Ghi âm tối đa 20 giây; nội dung sẽ được chuyển thành chữ để bạn kiểm tra." disabled={busy||transcribing} onPress={()=>void (recording?stopRecording():startRecording())} style={[s.mic,recording&&s.micRecording,(busy||transcribing)&&s.disabled]}>
+        <Text style={s.micText}>{recording?"■":"🎙"}</Text>
+      </Pressable>
+      <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập hoặc nói câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||recording||transcribing||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||recording||transcribing||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
     </View>
-    <Text style={s.privacy}>Hồ sơ chỉ đọc trong ứng dụng. AI LAN chỉ nhận mã chủ đề công khai.</Text>
+    <Text style={s.privacy}>Âm thanh gửi qua HTTPS đến Whisper trên laptop và được xóa sau nhận diện. Kiểm tra chữ trước khi gửi.</Text>
   </>;
 }
 const s=StyleSheet.create({
@@ -165,7 +236,11 @@ const s=StyleSheet.create({
   bubble:{maxWidth:"94%",padding:12,borderRadius:16,gap:5,flexShrink:1},user:{alignSelf:"flex-end",backgroundColor:colors.primary},assistant:{alignSelf:"flex-start",backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border},
   source:{fontSize:11,fontWeight:"700",color:colors.primaryDark},message:{fontSize:16,lineHeight:24,color:colors.text},userText:{color:colors.white,fontSize:16,fontWeight:"700"},
   actions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center"},error:{backgroundColor:"#FFF8EF",borderRadius:12,padding:10},errorText:{color:colors.warning,fontSize:14,lineHeight:20},
+  voiceStatus:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8,paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:8,padding:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
+  mic:{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
+  micRecording:{backgroundColor:"#FCE8E8",borderColor:"#D94B4B"},
+  micText:{fontSize:21,color:colors.primaryDark,fontWeight:"800"},
   input:{flex:1,minHeight:48,maxHeight:100,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:14,color:colors.text,fontSize:16,backgroundColor:colors.background},
   send:{minHeight:48,minWidth:56,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.primary},privacy:{textAlign:"center",fontSize:10,color:colors.muted,paddingBottom:5,paddingHorizontal:12,backgroundColor:colors.surface}
 });
