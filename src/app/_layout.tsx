@@ -32,6 +32,7 @@ function Routes() {
       <Stack.Screen name="medication-schedule"/>
       <Stack.Screen name="ocr-probe"/>
       <Stack.Screen name="prescriptions"/>
+      <Stack.Screen name="ai-assistant"/>
     </Stack.Protected>
   </Stack>;
 }
