@@ -14,7 +14,8 @@
     "test:rules": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only firestore \"node --test tests/rules.integration.mjs\"",
     "test:auth": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only auth \"node --test tests/auth.integration.mjs\"",
     "test:storage": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only firestore,storage \"node --test tests/storage.integration.mjs\"",
-    "test:prescriptions": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only firestore \"node --test tests/prescription-chunks.integration.mjs\""
+    "test:prescriptions": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only firestore \"node --test tests/prescription-chunks.integration.mjs\"",
+    "ai:proxy": "node scripts/phase07-ollama-proxy.mjs"
   },
   "dependencies": {
     "expo": "~58.1.0",
