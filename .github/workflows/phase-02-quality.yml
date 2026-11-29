@@ -58,6 +58,9 @@ jobs:
       - name: Firestore Rules Emulator tests
         run: npm run test:rules
 
+      - name: Local Ollama proxy JavaScript syntax
+        run: node --check scripts/phase07-ollama-proxy.mjs
+
       - name: Local Whisper server Python syntax
         run: python3 -m py_compile scripts/voice/voice_server.py
 
