@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
-import { topics, isTopic, approvedReply } from "../src/features/ai/policy.ts";
+import { topics, isTopic } from "../src/features/ai/policy.ts";
 
 const PORT = Number(process.env.MEDICARE_AI_PROXY_PORT || 8765);
 const MODEL = "qwen3:4b-instruct";
@@ -59,14 +59,15 @@ async function handle(req,res) {
     const upstream=await fetch(OLLAMA_URL+"/api/chat",{
       method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({model:MODEL,stream:false,keep_alive:"5m",
-        messages:[{role:"system",content:"Bạn là trợ lý MediCare. Chọn đúng một câu trả lời tiếng Việt trong danh sách đã duyệt. Chép nguyên văn, không thêm nội dung, ký hiệu hoặc lời khuyên."},
-          {role:"user",content:"Chủ đề công khai: "+body.topic+"\nChọn một câu:\n"+candidates.join("\n")}],
-        options:{num_ctx:2048,num_predict:200,temperature:0.2}}),
+        messages:[{role:"system",content:"Bạn là trợ lý MediCare. Chọn đúng một câu trả lời tiếng Việt trong danh sách đã duyệt. Chỉ xuất số 1 hoặc 2, không thêm nội dung."},
+          {role:"user",content:"Chủ đề công khai: "+body.topic+"\nChọn một câu:\n"+candidates.map((v,i)=>(i+1)+". "+v).join("\n")}],
+        options:{num_ctx:2048,num_predict:8,temperature:0.2}}),
       signal:controller.signal,
     });
     if(!upstream.ok) return send(res,503,{error:"local-model-unavailable"});
     const data=await upstream.json();
-    const reply=typeof data?.message?.content==="string"?approvedReply(body.topic,data.message.content):null;
+    const choice=typeof data?.message?.content==="string"?data.message.content.trim():"";
+    const reply=/^[12]$/.test(choice)?candidates[Number(choice)-1]:null;
     if(!reply) return send(res,502,{error:"unapproved-model-response"});
     send(res,200,{ok:true,model:MODEL,reply});
   } catch { send(res,503,{error:"local-model-unavailable"}); }
