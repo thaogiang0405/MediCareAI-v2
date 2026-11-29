@@ -16,6 +16,8 @@ import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversatio
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
+type CallPhase = "idle"|"listening"|"transcribing"|"thinking"|"speaking";
+const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, ios: { ...(RecordingPresets.HIGH_QUALITY.ios ?? {}), isMeteringEnabled: true } };
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
 const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
 function Action({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}){
@@ -65,10 +67,12 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const router=useRouter();
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[last,setLast]=useState(""),[speaking,setSpeaking]=useState<number|null>(null);
   const [recording,setRecording]=useState(false),[transcribing,setTranscribing]=useState(false);
-  const recorder=useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [callActive,setCallActive]=useState(false),[callPhase,setCallPhase]=useState<CallPhase>("idle");
+  const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0);
-  const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
+  const callActiveRef=useRef(false),segmentStartedAt=useRef(0),speechDetected=useRef(false),silenceStartedAt=useRef(0);
+  const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
