@@ -48,6 +48,10 @@ export const topics = {
     "Tại trang chủ, mở Hồ sơ cá nhân để xem email, vai trò và cập nhật họ tên. Nhấn Lưu thay đổi sau khi chỉnh sửa.",
     "Chọn Hồ sơ cá nhân ở trang chủ. Bạn có thể cập nhật họ tên hoặc đăng xuất khỏi tài khoản."
   ],
+  prescriptions: [
+    "Trong khu vực Thuốc, chọn Xem ảnh đơn thuốc đã lưu. Chọn đúng hồ sơ người cao tuổi nếu bạn là người chăm sóc, rồi nhấn Xem ảnh gốc để mở ảnh.",
+    "Mở mục Ảnh đơn thuốc, chọn đơn đã lưu và nhấn Xem ảnh gốc. Chỉ chủ hồ sơ và người chăm sóc đang kết nối mới được xem ảnh."
+  ],
   account: [
     "Tại màn hình Đăng nhập, chọn Quên mật khẩu?, nhập email đã đăng ký rồi gửi yêu cầu. Kiểm tra hộp thư và làm theo hướng dẫn đặt lại mật khẩu. Không chia sẻ mật khẩu hoặc mã xác minh.",
     "Nếu quên mật khẩu, mở màn hình Đăng nhập, nhấn Quên mật khẩu? và nhập email tài khoản. Nếu chưa nhận email, kiểm tra thư rác và xác nhận địa chỉ email."
@@ -213,8 +217,8 @@ const guideRules: [Topic, readonly string[]][] = [
     "de nghi sua thuoc","de xuat ngung thuoc","duyet de xuat thuoc","tu choi de xuat thuoc","cach duyet de xuat","lam the nao de duyet de xuat","cach tu choi de xuat"
   ]],
   ["manageMedication",[
-    "cach them thuoc","them thuoc moi","them thuoc trong ung dung","sua thong tin thuoc",
-    "chinh sua thuoc trong ung dung","quan ly danh sach thuoc","su dung lai thuoc da ngung trong ung dung","dung lai thuoc da ngung trong ung dung",
+    "cach them thuoc","them thuoc moi","them thuoc trong ung dung","cach sua thuoc","cach chinh sua thuoc","sua thong tin thuoc",
+    "chinh sua thuoc trong ung dung","quan ly danh sach thuoc","xem thuoc da ngung","xem danh sach thuoc da ngung","thuoc da ngung o dau","su dung lai thuoc da ngung trong ung dung","dung lai thuoc da ngung trong ung dung",
     "ngung thuoc trong ung dung","xoa thuoc trong ung dung"
   ]],
   ["confirmDose",[
@@ -231,6 +235,9 @@ const guideRules: [Topic, readonly string[]][] = [
   ]],
   ["profile",[
     "cap nhat ho so","doi ten tai khoan","sua ten ca nhan","xem ho so ca nhan","dang xuat tai khoan","doi thong tin ca nhan"
+  ]],
+  ["prescriptions",[
+    "xem anh don thuoc","anh don thuoc da luu","don thuoc da luu","xem anh goc","xem lai don thuoc"
   ]],
   ["account",[
     "quen mat khau","lay lai mat khau","dat lai mat khau","khong dang nhap duoc","loi dang nhap","doi mat khau"
@@ -279,6 +286,17 @@ export function classify(text: string): Intent {
   // Inventory/remaining-pill counts are not stored by the current data model.
   if(hasAnyPhrase(q,["con bao nhieu vien","con may vien","so vien con lai","thuoc sap het","thuoc cua toi sap het","con thuoc khong","het thuoc chua","luong thuoc con lai","toi con du thuoc khong"])){
     return {kind:"safe",text:inventoryUnavailable};
+  }
+
+  // Explicit app-help and permission questions take precedence over similarly worded data queries.
+  if(hasAnyPhrase(q,["cach xac nhan da uong","lam the nao de xac nhan","cach ghi nhan uong thuoc","nguoi cham soc co the xac nhan"])){
+    return {kind:"topic",topic:"confirmDose"};
+  }
+  if(hasAnyPhrase(q,["nguoi cham soc co the lam gi","nguoi than co the xem gi","ai duoc sua thuoc","ai co quyen thay doi thuoc","quyen cua nguoi cham soc","quyen truy cap ho so","ai duoc duyet de xuat","ai co quyen sua danh sach thuoc","ai duoc sua danh sach thuoc","ai duoc thay doi thuoc"])){
+    return {kind:"topic",topic:"permissions"};
+  }
+  if(hasAnyPhrase(q,["xem thuoc da ngung","xem danh sach thuoc da ngung","thuoc da ngung o dau","cach sua thuoc","cach chinh sua thuoc"])){
+    return {kind:"topic",topic:"manageMedication"};
   }
 
   // Explicit navigation questions should explain where the screen is, not return a data snapshot.
