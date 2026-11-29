@@ -180,3 +180,5 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Run typecheck, lint, unit tests and Expo Doctor after package installation. Verify microphone permission, record/stop/auto-stop, Vietnamese recognition, editing before send, cancel/background cleanup, HTTPS certificate validation, and no raw audio/transcript leakage. Voice input is not yet accepted or merged.
 
 - CI follow-up: TypeScript, ESLint, unit tests, Firebase Auth Emulator and Firestore Rules Emulator passed. Expo Doctor found expo-audio's required peer dependency expo-asset missing; added SDK 58 compatible expo-asset (~58.0.21). Re-run CI/Expo Doctor to verify the fix.
+
+- CI result for commit 0de3160e5fbec8aaab7b4fddc52d80e2ffc12efe: TypeScript, ESLint, Unit Tests, Firebase Authentication Emulator, Firestore Rules Emulator, Expo Doctor and production dependency audit all passed. Expo Doctor initially found the missing expo-asset peer dependency; it was added (~58.0.21) and the subsequent full CI run passed. A Python syntax-check step for the new local Whisper server has also been added to CI and is awaiting its run.
