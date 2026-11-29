@@ -183,12 +183,30 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }
   }
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
+  async function startCall(){
+    if(callActiveRef.current)return;
+    const setup=getAssistantSetupError()??getVoiceSetupError();
+    if(setup){setError(setup);return;}
+    callActiveRef.current=true;setCallActive(true);setCallPhase("listening");setError("");
+    await startRecording(true);
+  }
+  function endCall(){
+    callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
+    version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);
+    stopSpeech();void discardVoice();
+  }
+  function interruptCall(){
+    stopSpeech();
+    if(busy){version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);}
+    if(callActiveRef.current&&!recordingRef.current&&!transcribing){setCallPhase("listening");void startRecording(true);}
+  }
   const clear=useCallback(()=>{
+    callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
     void discardVoice();
     stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
   },[stopSpeech,discardVoice]);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(async()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(meterTimer.current)clearInterval(meterTimer.current);if(callRestartTimer.current)clearTimeout(callRestartTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(async()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
   useFocusEffect(useCallback(()=>()=>{clear();},[clear]));
   useEffect(()=>{
     const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
