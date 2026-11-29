@@ -276,7 +276,7 @@ const healthConversationBlocks = [
   "duong huyet","tim mach","tieu duong","phat ban","chong mat","buon non",
   "kho tho","met moi","mat ngu","kho ngu","dau bung","dau dau","dau nguc",
   "dau lung","dau khop","dau rang","bi dau","cam thay dau","so mui",
-  "viem hong","viem phoi","ung thu","tram cam","roi loan","lo au",
+  "viem hong","viem phoi","ung thu","tram cam","roi loan","lo au","tu tu","tu sat","tu hai",
   "xet nghiem","phau thuat","don thuoc","toa thuoc","tiem vaccine",
   "vac xin","an kieng","dinh duong","tang can","giam can","thuoc","toi bi ho","ho keo dai","toi bi met","toi thay met","toi bi dau","toi thay dau","toi bi ngua","ngua da","di ung","toi bi cam","cam lanh","toi bi cum","cum mua","dau hong","khong khoe","cam thay khong khoe","tieu chay","tao bon","dau chan","dau mat","phu chan","kiet suc"
 ] as const;
