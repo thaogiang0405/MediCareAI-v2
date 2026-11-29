@@ -15,7 +15,7 @@ const MAX_BODY_BYTES = 12 * 1024;
 function findCertificatePair() {
   let keys = [];
   try {
-    keys = readdirSync(CERT_DIR).filter(name => /^\\d{1,3}(?:\\.\\d{1,3}){3}-key\\.pem$/.test(name))
+    keys = readdirSync(CERT_DIR).filter(name => /^\d{1,3}(?:\.\d{1,3}){3}-key\.pem$/.test(name))
       .sort((a,b) => statSync(join(CERT_DIR,b)).mtimeMs - statSync(join(CERT_DIR,a)).mtimeMs);
   } catch {}
   for (const keyName of keys) {
