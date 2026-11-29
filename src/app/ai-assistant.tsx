@@ -70,7 +70,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const [callActive,setCallActive]=useState(false),[callPhase,setCallPhase]=useState<CallPhase>("idle");
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
-  const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0);
+  const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0),clearRef=useRef<()=>void>(()=>{});
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
@@ -201,18 +201,19 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(busy){version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);}
     if(callActiveRef.current&&!recordingRef.current&&!transcribing){setCallPhase("listening");void startRecording(true);}
   }
-  const clear=useCallback(()=>{
+  function clear(){
     callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
     void discardVoice();
     stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
-  },[stopSpeech,discardVoice]);
+  }
+  useEffect(()=>{clearRef.current=clear;});
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(meterTimer.current)clearInterval(meterTimer.current);if(callRestartTimer.current)clearTimeout(callRestartTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(async()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
-  useFocusEffect(useCallback(()=>()=>{clear();},[clear]));
+  useFocusEffect(useCallback(()=>()=>{clearRef.current();},[]));
   useEffect(()=>{
-    const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
+    const listener=AppState.addEventListener("change",state=>{if(state!=="active")clearRef.current();});
     return()=>listener.remove();
-  },[clear]);
+  },[]);
   function add(item:Omit<Message,"id">){
     const id=++ids.current;
     setMessages(items=>[...items,{...item,id}].slice(-30));
@@ -263,6 +264,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }
   }
   function cancel(){
+    if(callActiveRef.current){endCall();setError("Đã kết thúc cuộc gọi.");return;}
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
