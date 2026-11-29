@@ -178,3 +178,5 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - The current temporary token is bundled into the Expo development app; this remains a trusted-LAN prototype only, not production medical-data security. Never port-forward the voice service. Keep the mkcert CA private key off the phone and out of Git.
 - [ ] User must run npm install / npx expo install to create/update package-lock.json; install mkcert and Python 3.11; generate certificate; install/trust the CA on iPhone; install faster-whisper; start HTTPS server; configure local .env; restart Expo.
 - [ ] Run typecheck, lint, unit tests and Expo Doctor after package installation. Verify microphone permission, record/stop/auto-stop, Vietnamese recognition, editing before send, cancel/background cleanup, HTTPS certificate validation, and no raw audio/transcript leakage. Voice input is not yet accepted or merged.
+
+- CI follow-up: TypeScript, ESLint, unit tests, Firebase Auth Emulator and Firestore Rules Emulator passed. Expo Doctor found expo-audio's required peer dependency expo-asset missing; added SDK 58 compatible expo-asset (~58.0.21). Re-run CI/Expo Doctor to verify the fix.
