@@ -57,6 +57,8 @@ export function assistantErrorMessage(error:unknown):string {
   const code=error instanceof Error?error.message:"";
   if(code==="assistant-not-configured") return getAssistantSetupError()??"Chưa cấu hình AI.";
   if(code==="assistant-unauthorized") return "Token proxy đã thay đổi. Cập nhật .env rồi mở lại Expo.";
-  if(code==="assistant-busy") return "AI đang bận. Vui lòng thử lại sau.";\n  if(code==="assistant-invalid-message") return "Câu nói quá dài hoặc có thông tin không phù hợp để trò chuyện. Hãy thử diễn đạt ngắn gọn hơn.";\n  if(code==="assistant-invalid-response") return "AI chưa tạo được câu trả lời phù hợp. Bạn có thể hỏi lại bằng câu ngắn hơn.";
+  if(code==="assistant-busy") return "AI đang bận. Vui lòng thử lại sau.";
+  if(code==="assistant-invalid-message") return "Câu nói quá dài hoặc có thông tin không phù hợp để trò chuyện. Hãy thử diễn đạt ngắn gọn hơn.";
+  if(code==="assistant-invalid-response") return "AI chưa tạo được câu trả lời phù hợp. Bạn có thể hỏi lại bằng câu ngắn hơn.";
   return "Chưa nhận được câu trả lời AI hợp lệ. Kiểm tra laptop, Ollama và proxy rồi thử lại.";
 }
