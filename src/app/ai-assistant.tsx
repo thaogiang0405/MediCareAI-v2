@@ -12,11 +12,11 @@ import { services } from "@/lib/firebase";
 import { colors } from "@/theme";
 import { classify } from "@/features/ai/policy";
 import { readAssistantData, type AssistantScope } from "@/features/ai/data";
-import { assistantErrorMessage, getAssistantSetupError, sendAssistantTopic } from "@/features/ai/assistant";
+import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversation, sendAssistantTopic } from "@/features/ai/assistant";
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
-type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"; schedule?:boolean };
+type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
 const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
 function Action({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.action,disabled&&s.disabled]}><Text style={s.actionText}>{label}</Text></Pressable>;
@@ -153,7 +153,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     lock.current=true;const ticket=++version.current;
     const current=new AbortController();controller.current=current;
     stopSpeech();setBusy(true);setError("");setLast(question);setDraft("");
-    if(!retry)add({role:"user",text:question});
+    if(!retry)add({role:"user",text:question,source:intent.kind==="conversation"?"conversation":undefined});
     const intent=classify(question);
     const isCurrent=()=>alive.current&&ticket===version.current&&!current.signal.aborted;
     try{
@@ -163,9 +163,13 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         if(!scope.seniorUid){if(isCurrent())add({role:"assistant",text:"Hãy chọn người cao tuổi đang kết nối để xem hồ sơ.",source:"safe"});return;}
         const answer=await readAssistantData(profile,scope,intent.action);
         if(isCurrent())add({role:"assistant",text:answer.text,source:"data",schedule:answer.schedule});
-      }else{
+      }else if(intent.kind==="topic"){
         const reply=await sendAssistantTopic(intent.topic,current.signal);
         if(isCurrent())add({role:"assistant",text:reply,source:"ai"});
+      }else{
+        const history=messages.filter(message=>message.source==="conversation").slice(-6).map(message=>({role:message.role,text:message.text}));
+        const reply=await sendAssistantConversation(question,history,current.signal);
+        if(isCurrent())add({role:"assistant",text:reply,source:"conversation"});
       }
     }catch(cause){
       if(isCurrent()){
