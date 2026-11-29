@@ -161,10 +161,14 @@ test("health questions and private details never enter free-form conversation",(
     "Tôi tên là Nguyễn Văn A, hãy kể chuyện",
     "Email của tôi là elder@example.com",
     "Số điện thoại của tôi là 0912345678",
-    "Tôi 72 tuổi và muốn trò chuyện"
+    "Tôi 72 tuổi và muốn trò chuyện",
+    "Mã OTP 123456",
+    "Tôi đang ở số nhà 12"
   ]) assert.notDeepEqual(classify(q),{kind:"conversation"},q);
   assert.deepEqual(classify("Tôi đang uống thuốc huyết áp"),{kind:"safe",text:clinical});
   assert.deepEqual(classify("Tôi bị đau lưng"),{kind:"safe",text:clinical});
+  assert.deepEqual(classify("Tôi bị ho"),{kind:"safe",text:clinical});
+  assert.deepEqual(classify("Tôi bị mệt"),{kind:"safe",text:clinical});
 });
 
 test("credentials and appended personal details do not become model topics",()=>{
