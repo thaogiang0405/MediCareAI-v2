@@ -198,29 +198,34 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const id=++ids.current;
     setMessages(items=>[...items,{...item,id}].slice(-30));
   }
-  async function send(value:string,retry=false){
+  async function send(value:string,retry=false,fromCall=false){
     const question=value.trim();
-    if(!question||lock.current||recordingRef.current||transcribing)return;
+    if(!question||lock.current||recordingRef.current||(transcribing&&!fromCall))return;
+    const intent=classify(question);
     lock.current=true;const ticket=++version.current;
     const current=new AbortController();controller.current=current;
     stopSpeech();setBusy(true);setError("");setLast(question);setDraft("");
     if(!retry)add({role:"user",text:question,source:intent.kind==="conversation"?"conversation":undefined});
-    const intent=classify(question);
     const isCurrent=()=>alive.current&&ticket===version.current&&!current.signal.aborted;
+    let spokenReply:string|null=null;
     try{
       if(intent.kind==="safe"){
-        if(isCurrent())add({role:"assistant",text:intent.text,source:"safe"});
+        if(isCurrent()){add({role:"assistant",text:intent.text,source:"safe"});spokenReply=intent.text;}
       }else if(intent.kind==="data"){
-        if(!scope.seniorUid){if(isCurrent())add({role:"assistant",text:"Hãy chọn người cao tuổi đang kết nối để xem hồ sơ.",source:"safe"});return;}
+        if(!scope.seniorUid){
+          const text="Hãy chọn người cao tuổi đang kết nối để xem hồ sơ.";
+          if(isCurrent()){add({role:"assistant",text,source:"safe"});spokenReply=text;}
+          return;
+        }
         const answer=await readAssistantData(profile,scope,intent.action);
-        if(isCurrent())add({role:"assistant",text:answer.text,source:"data",schedule:answer.schedule});
+        if(isCurrent()){add({role:"assistant",text:answer.text,source:"data",schedule:answer.schedule});spokenReply=answer.text;}
       }else if(intent.kind==="topic"){
         const reply=await sendAssistantTopic(intent.topic,current.signal);
-        if(isCurrent())add({role:"assistant",text:reply,source:"ai"});
+        if(isCurrent()){add({role:"assistant",text:reply,source:"ai"});spokenReply=reply;}
       }else{
         const history=messages.filter(message=>message.source==="conversation").slice(-6).map(message=>({role:message.role,text:message.text}));
         const reply=await sendAssistantConversation(question,history,current.signal);
-        if(isCurrent())add({role:"assistant",text:reply,source:"conversation"});
+        if(isCurrent()){add({role:"assistant",text:reply,source:"conversation"});spokenReply=reply;}
       }
     }catch(cause){
       if(isCurrent()){
@@ -228,30 +233,43 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
           setMessages(items=>items.filter(m=>m.source!=="data"));
           setError("Chưa đọc được hồ sơ từ máy chủ hoặc quyền truy cập đã thay đổi. Hãy kiểm tra kết nối và thử lại.");
         }else setError(assistantErrorMessage(cause));
+        if(fromCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
       }
-    }finally{if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}}
+    }finally{
+      if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}
+      if(fromCall&&callActiveRef.current&&spokenReply){
+        setCallPhase("speaking");
+        speakText(spokenReply,null,()=>{if(callActiveRef.current)void startRecording(true);});
+      }
+    }
   }
   function cancel(){
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
-  async function speak(message:Message){
-    if(speaking===message.id){stopSpeech();return;}
-    stopSpeech();const ticket=++speechVersion.current;setSpeaking(message.id);
-    try{
-      await Speech.stop();
-      const voices=await Speech.getAvailableVoicesAsync();
-      if(!alive.current||ticket!==speechVersion.current)return;
-      const voice=voices.find(v=>v.language.toLowerCase().startsWith("vi"));
-      if(!voice){setSpeaking(null);setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");return;}
-      const done=()=>{if(alive.current&&ticket===speechVersion.current)setSpeaking(null);};
-      const chunks=message.text.match(/[\s\S]{1,1000}/g)??[];
-      const next=(i:number)=>{
+  function speakText(text:string,messageId:number|null,onDone?:()=>void){
+    stopSpeech();const ticket=++speechVersion.current;setSpeaking(messageId??-1);
+    const finish=()=>{if(alive.current&&ticket===speechVersion.current){setSpeaking(null);onDone?.();}};
+    void (async()=>{
+      try{
+        await Speech.stop();
+        const voices=await Speech.getAvailableVoicesAsync();
         if(!alive.current||ticket!==speechVersion.current)return;
-        if(i>=chunks.length){done();return;}
-        Speech.speak(chunks[i],{language:"vi-VN",voice:voice.identifier,rate:0.87,onDone:()=>next(i+1),onStopped:done,onError:()=>{done();}});
-      };next(0);
-    }catch{if(alive.current&&ticket===speechVersion.current){setSpeaking(null);setError("Không thể đọc câu trả lời.");}}
+        const voice=voices.find(v=>v.language.toLowerCase().startsWith("vi"));
+        if(!voice){setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");finish();return;}
+        const chunks=text.match(/[\\s\\S]{1,1000}/g)??[];
+        const next=(i:number)=>{
+          if(!alive.current||ticket!==speechVersion.current)return;
+          if(i>=chunks.length){finish();return;}
+          Speech.speak(chunks[i],{language:"vi-VN",voice:voice.identifier,rate:0.87,onDone:()=>next(i+1),onStopped:finish,onError:()=>{setError("Không thể đọc câu trả lời.");finish();}});
+        };
+        next(0);
+      }catch{if(alive.current&&ticket===speechVersion.current){setError("Không thể đọc câu trả lời.");finish();}}
+    })();
+  }
+  function speak(message:Message){
+    if(speaking===message.id){stopSpeech();return;}
+    speakText(message.text,message.id);
   }
   const setup=getAssistantSetupError();
   return <>
