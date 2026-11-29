@@ -114,7 +114,11 @@ test("natural app-help questions select approved public topics",()=>{
     ["Âm thanh của tôi được xử lý ở đâu?","privacy"],
     ["Làm sao cập nhật hồ sơ cá nhân?","profile"],
     ["Tôi quên mật khẩu thì làm thế nào?","account"],
-    ["Tôi thường xuyên mất ngủ thì nên làm gì?","sleep"]
+    ["Tôi thường xuyên mất ngủ thì nên làm gì?","sleep"],
+    ["Tôi muốn xem ảnh đơn thuốc đã lưu","prescriptions"],
+    ["Tôi muốn xem ảnh đơn thuốc gốc","prescriptions"],
+    ["Tôi muốn tạo tài khoản mới","register"],
+    ["Làm thế nào để đăng ký tài khoản?","register"]
   ];
   for(const [q,topic] of cases)expectTopic(q,topic);
 });
