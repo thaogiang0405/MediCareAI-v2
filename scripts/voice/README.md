@@ -11,8 +11,8 @@
 1. Install Python 3.11 (64-bit) if py -3.11 --version does not work.
 2. Install mkcert: winget install -e --id FiloSottile.mkcert.
 3. Run npm run voice:cert. It creates a local CA and an IP-specific certificate under scripts/voice/certs/.
-4. AirDrop scripts/voice/certs/medicare-local-rootCA.cer to the iPhone. Install the downloaded profile, then enable full trust at Settings > General > About > Certificate Trust Settings. This manual trust step is required by iOS for a manually installed root CA.
-5. Run npm run voice:setup once. The first install downloads the Python dependencies.
+4. Transfer only scripts/voice/certs/medicare-local-rootCA.cer to the iPhone using OneDrive, iCloud Drive, or email to yourself. Install the downloaded profile, then enable full trust at Settings > General > About > Certificate Trust Settings. Never transfer the CA private key.
+5. Run npm run voice:setup once from Windows CMD. This creates scripts/voice/.venv and installs the Python dependencies.
 6. Run npm run voice:server. The first run downloads the Whisper small model. Keep the terminal open.
 7. Copy the HTTPS URL and temporary token printed by the server into the local .env:
    - EXPO_PUBLIC_MEDICARE_VOICE_URL=https://<Wi-Fi-IP>:8766
