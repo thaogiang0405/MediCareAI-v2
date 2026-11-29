@@ -256,8 +256,12 @@ const guideRules: [Topic, readonly string[]][] = [
 
 function containsPrivateDetails(raw: string, normalized: string): boolean {
   if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw)) return true;
-  if ((raw.match(/\d/g) ?? []).length >= 7) return true;
+  const digits=(raw.match(/\d/g) ?? []).length;
+  if (digits >= 7) return true;
   if (/\b\d{1,3}\s*tuoi\b/.test(normalized)) return true;
+  if (/(?:otp|ma xac minh|ma bao mat)\s*\d{4,8}/.test(normalized)) return true;
+  if (digits>0 && hasAnyPhrase(normalized,["dia chi","so nha","toi o","nha toi o"])) return true;
+  if (raw.length>500) return true;
   return hasAnyPhrase(normalized, [
     "toi ten la","ten cua toi la","email cua toi la","so dien thoai cua toi la",
     "dia chi cua toi la","mat khau cua toi la","ma otp cua toi la",
@@ -273,7 +277,7 @@ const healthConversationBlocks = [
   "dau lung","dau khop","dau rang","bi dau","cam thay dau","so mui",
   "viem hong","viem phoi","ung thu","tram cam","roi loan","lo au",
   "xet nghiem","phau thuat","don thuoc","toa thuoc","tiem vaccine",
-  "vac xin","an kieng","dinh duong","tang can","giam can","thuoc"
+  "vac xin","an kieng","dinh duong","tang can","giam can","thuoc","toi bi ho","ho keo dai","toi bi met","toi thay met","toi bi dau","toi thay dau","toi bi ngua","ngua da","di ung","cam lanh","tieu chay","tao bon","dau chan","dau mat","phu chan","kiet suc"
 ] as const;
 
 export function classify(text: string): Intent {
