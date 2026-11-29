@@ -6,6 +6,7 @@ import { colors } from "@/theme";
 import SeniorConnectionPanel from "@/features/connection/SeniorConnectionPanel";
 import MedicationPanel from "@/features/medication/MedicationPanel";
 import ScheduleHomeCard from "@/features/medication/ScheduleHomeCard";
+import AssistantHomeCard from "@/features/ai/AssistantHomeCard";
 
 const features = [
   {
@@ -43,6 +44,8 @@ export default function SeniorHomeScreen() {
         </View>
 
         <ScheduleHomeCard />
+
+        <AssistantHomeCard />
 
         <SeniorConnectionPanel />
 
