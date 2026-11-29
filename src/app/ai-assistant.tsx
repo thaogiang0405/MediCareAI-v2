@@ -71,7 +71,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0),clearRef=useRef<()=>void>(()=>{});
-  const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0);
+  const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
@@ -121,7 +121,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
             if(meter>-42){speechDetected.current=true;silenceDurationMs.current=0;}
             else if(speechDetected.current&&elapsed>900){
               silenceDurationMs.current+=250;
-              if(silenceDurationMs.current>=1100)void stopRecording(true);
+              if(silenceDurationMs.current>=1800)void stopRecording(true);
             }
           }
           if(elapsed>=20_000)void stopRecording(true);
@@ -177,10 +177,17 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }
     if(ticket!==voiceVersion.current||!alive.current)return;
     if(autoTranscript&&callActiveRef.current){
+      noSpeechCount.current=0;
       setCallPhase("thinking");
       await send(autoTranscript,false,true);
     }else if(autoSend&&callActiveRef.current&&noSpeech){
-      callRestartTimer.current=setTimeout(()=>{callRestartTimer.current=null;void startRecording(true);},550);
+      noSpeechCount.current++;
+      if(noSpeechCount.current>=2){
+        callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
+        setError("MediCare chưa nghe thấy tiếng nói. Hãy nhấn Gọi MediCare để thử lại.");
+      }else{
+        callRestartTimer.current=setTimeout(()=>{callRestartTimer.current=null;void startRecording(true);},550);
+      }
     }
   }
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
@@ -188,11 +195,11 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(callActiveRef.current)return;
     const setup=getAssistantSetupError()??getVoiceSetupError();
     if(setup){setError(setup);return;}
-    callActiveRef.current=true;setCallActive(true);setCallPhase("listening");setError("");
+    noSpeechCount.current=0;callActiveRef.current=true;setCallActive(true);setCallPhase("listening");setError("");
     await startRecording(true);
   }
   function endCall(){
-    callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
+    callActiveRef.current=false;noSpeechCount.current=0;setCallActive(false);setCallPhase("idle");
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);
     stopSpeech();void discardVoice();
   }
