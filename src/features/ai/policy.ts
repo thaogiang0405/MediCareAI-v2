@@ -97,7 +97,7 @@ const domainWords = new Set([
   "chan","doan","dieu","tri","tac","dung","phu","benh","nguc","tho","kho","tinh","dot","quy","liet",
   "nua","meo","mieng","giat","ngo","doc","sung","moi","luoi","hong","chay","mau","cap","cuu","nham",
   "thay","khong","nen","can","giup","chuc","nang","cham","soc","suc","khoe","ung","tro","gioi",
-  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat","medicare","toan","thanh","nhat",
+  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat","medicare","toan","thanh","nhat","thuong",
   "tin","lieu","lich","su","cai","dat","email","gui","gui","huong","dan","nhac","nho","uoc","mat",
   "ngu","ngu","kham","sot","ho","bung","chong","mat","phat","ban","ngua","di","ung","nang","muc",
   "do","ton","kho","vien","hop","so","luong","con","lai","sap","het"
