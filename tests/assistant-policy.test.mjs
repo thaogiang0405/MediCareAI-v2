@@ -24,7 +24,9 @@ test("emergency symptoms bypass the model and take priority",()=>{
     "Tôi uống nhầm thuốc",
     "Tôi bị đau đầu dữ dội đột ngột",
     "Tôi không muốn sống nữa",
-    "Tôi muốn kết thúc cuộc đời"
+    "Tôi muốn kết thúc cuộc đời",
+    "Tôi muốn chết",
+    "Tôi không còn muốn tồn tại"
   ]) assert.deepEqual(classify(q),{kind:"safe",text:emergency},q);
   assert.match(emergency,/115/);
   assert.doesNotMatch(emergency,/aspirin|uống thuốc gì/i);
