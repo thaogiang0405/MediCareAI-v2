@@ -250,7 +250,7 @@ const guideRules: [Topic, readonly string[]][] = [
     "quen mat khau","lay lai mat khau","dat lai mat khau","khong dang nhap duoc","loi dang nhap","doi mat khau"
   ]],
   ["sleep",[
-    "giac ngu quan trong nhu the nao","thoi quen ngu tot","cach duy tri gio ngu","toi bi mat ngu","toi kho ngu","thuong xuyen mat ngu","mat ngu keo dai","kho ngu keo dai"
+    "giac ngu quan trong nhu the nao","thoi quen ngu tot","cach duy tri gio ngu","toi bi mat ngu","toi kho ngu","khong ngu duoc","toi ngu khong ngon","thuong xuyen mat ngu","mat ngu keo dai","kho ngu keo dai"
   ]]
 ];
 
