@@ -1,343 +1,183 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  type ScrollViewInstance,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import * as Speech from "expo-speech";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { useAuth } from "@/features/auth/AuthProvider";
-import {
-  assistantErrorMessage,
-  getAssistantSetupError,
-  sendAssistantMessage,
-  type AssistantRequestMessage,
-} from "@/features/ai/assistant";
+import type { Profile } from "@/features/profile/profile";
+import { services } from "@/lib/firebase";
 import { colors } from "@/theme";
+import { classify } from "@/features/ai/policy";
+import { readAssistantData, type AssistantScope } from "@/features/ai/data";
+import { assistantErrorMessage, getAssistantSetupError, sendAssistantTopic } from "@/features/ai/assistant";
 
-type ChatItem = AssistantRequestMessage & {
-  id: string;
-  welcome?: boolean;
-};
-
-const welcomeMessage: ChatItem = {
-  id: "welcome",
-  role: "assistant",
-  welcome: true,
-  content:
-    "Xin chào! Tôi là Trợ lý MediCare AI. Tôi có thể giúp bạn tìm hiểu cách sử dụng ứng dụng và giải đáp một số câu hỏi sức khỏe phổ thông. Tôi không thay thế bác sĩ hoặc dược sĩ.",
-};
-
-const suggestions = [
-  "Tôi có thể sử dụng MediCare AI như thế nào?",
-  "Tôi muốn xem lịch uống thuốc hôm nay.",
-];
-
-function keepRecent(items: ChatItem[]): ChatItem[] {
-  const welcome = items.find(item => item.welcome) ?? welcomeMessage;
-  return [welcome, ...items.filter(item => !item.welcome).slice(-12)];
+type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
+type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"; schedule?:boolean };
+const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
+function Action({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}){
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.action,disabled&&s.disabled]}><Text style={s.actionText}>{label}</Text></Pressable>;
 }
-
-export default function AiAssistantScreen() {
-  const router = useRouter();
-  const { profile } = useAuth();
-  const [messages, setMessages] = useState<ChatItem[]>([welcomeMessage]);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const scroll = useRef<ScrollViewInstance>(null);
-  const controller = useRef<AbortController | null>(null);
-  const alive = useRef(true);
-  const nextId = useRef(0);
-  const setupError = getAssistantSetupError();
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      controller.current?.abort();
-    };
-  }, []);
-
-  async function send(value: string) {
-    const question = value.trim();
-    if (!question || busy || setupError) return;
-
-    const userMessage: ChatItem = {
-      id: String(++nextId.current),
-      role: "user",
-      content: question,
-    };
-    const nextMessages = keepRecent([...messages, userMessage]);
-    const history: AssistantRequestMessage[] = nextMessages
-      .filter(item => !item.welcome)
-      .map(({ role, content }) => ({ role, content }));
-
-    setMessages(nextMessages);
-    setDraft("");
-    setError("");
-    setBusy(true);
-
-    const requestController = new AbortController();
-    controller.current = requestController;
-    try {
-      const reply = await sendAssistantMessage(history, requestController.signal);
-      if (!alive.current) return;
-      setMessages(current => keepRecent([
-        ...current,
-        { id: String(++nextId.current), role: "assistant", content: reply },
-      ]));
-    } catch (cause) {
-      if (alive.current && !requestController.signal.aborted) {
-        setError(assistantErrorMessage(cause));
-      }
-    } finally {
-      if (alive.current) {
-        setBusy(false);
-        controller.current = null;
-      }
-    }
-  }
-
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace(profile?.role === "senior" ? "/home/senior" : "/home/family");
-    }
-  }
-
-  const hasUserMessage = messages.some(item => item.role === "user");
-
-  return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" onPress={goBack} style={styles.back}>
-            <Text style={styles.backText}>‹</Text>
-          </Pressable>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>✦</Text>
-          </View>
-          <View style={styles.headerCopy}>
-            <Text style={styles.headerTitle}>Trợ lý MediCare</Text>
-            <Text style={styles.headerSubtitle}>AI cục bộ · Qwen3</Text>
-          </View>
-          <View style={styles.localBadge}>
-            <View style={styles.localDot}/>
-            <Text style={styles.localText}>LOCAL</Text>
-          </View>
-        </View>
-
-        <View style={styles.notice}>
-          <Text style={styles.noticeIcon}>ⓘ</Text>
-          <Text style={styles.noticeText}>
-            AI chỉ cung cấp thông tin tham khảo, không chẩn đoán hoặc kê đơn. Không tự ý thay đổi thuốc hay liều dùng.
-          </Text>
-        </View>
-
-        <ScrollView
-          ref={scroll}
-          style={styles.flex}
-          contentContainerStyle={styles.chatContent}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-        >
-          {messages.map(item => (
-            <View key={item.id} style={[styles.messageRow, item.role === "user" && styles.userRow]}>
-              {item.role === "assistant" && (
-                <View style={styles.messageAvatar}>
-                  <Text style={styles.messageAvatarText}>✦</Text>
-                </View>
-              )}
-              <View style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.assistantBubble]}>
-                <Text style={[styles.messageText, item.role === "user" && styles.userText]}>
-                  {item.content}
-                </Text>
-              </View>
-            </View>
-          ))}
-
-          {busy && (
-            <View style={styles.messageRow}>
-              <View style={styles.messageAvatar}><Text style={styles.messageAvatarText}>✦</Text></View>
-              <View style={[styles.bubble, styles.assistantBubble, styles.thinking]}>
-                <ActivityIndicator size="small" color={colors.primary}/>
-                <Text style={styles.thinkingText}>Đang suy nghĩ...</Text>
-              </View>
-            </View>
-          )}
-
-          {!!error && (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
-              <Pressable accessibilityRole="button" onPress={() => setError("")}>
-                <Text style={styles.dismissText}>Đóng</Text>
-              </Pressable>
-            </View>
-          )}
-
-          {!hasUserMessage && !setupError && (
-            <View style={styles.suggestions}>
-              <Text style={styles.suggestionHeading}>Bạn có thể hỏi</Text>
-              {suggestions.map(item => (
-                <Pressable
-                  key={item}
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => void send(item)}
-                  style={styles.suggestion}
-                >
-                  <Text style={styles.suggestionText}>{item}</Text>
-                  <Text style={styles.suggestionArrow}>›</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-
-          {!!setupError && (
-            <View style={styles.setupCard}>
-              <Text style={styles.setupTitle}>Chưa kết nối được AI</Text>
-              <Text style={styles.setupText}>{setupError}</Text>
-              <Text style={styles.setupHint}>
-                Trên Windows, bổ sung EXPO_PUBLIC_MEDICARE_AI_PROXY_URL và EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN vào file .env. Không đưa token vào Git.
-              </Text>
-            </View>
-          )}
-        </ScrollView>
-
-        <View style={styles.composer}>
-          <TextInput
-            accessibilityLabel="Nhập câu hỏi cho Trợ lý MediCare"
-            style={styles.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={setupError ? "Cần cấu hình kết nối AI" : "Nhập câu hỏi của bạn..."}
-            placeholderTextColor={colors.muted}
-            multiline
-            maxLength={4000}
-            editable={!busy && !setupError}
-            textAlignVertical="center"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Gửi câu hỏi"
-            accessibilityState={{ disabled: busy || !draft.trim() || !!setupError }}
-            disabled={busy || !draft.trim() || !!setupError}
-            onPress={() => void send(draft)}
-            style={[styles.sendButton, (busy || !draft.trim() || !!setupError) && styles.sendDisabled]}
-          >
-            {busy ? <ActivityIndicator color={colors.white}/> : <Text style={styles.sendText}>➤</Text>}
-          </Pressable>
-        </View>
-        <Text style={styles.privacyNote}>Hội thoại chỉ giữ tạm trong màn hình và được gửi tới Ollama trên laptop của bạn.</Text>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
+export default function AiAssistantScreen(){
+  const {user,profile}=useAuth();
+  if(!user||!profile||user.uid!==profile.uid)return null;
+  return <Owner key={profile.uid} profile={profile}/>;
 }
+function Owner({profile}:{profile:Profile}){
+  const router=useRouter(), family=profile.role==="family";
+  const [connections,setConnections]=useState<Connection[]|null>(null),[chosen,setChosen]=useState(""),[picker,setPicker]=useState(false),[failure,setFailure]=useState(false),[retry,setRetry]=useState(0);
+  useEffect(()=>{
+    if(!family||!services)return;
+    let active=true;
+    const unsub=onSnapshot(query(collection(services.db,"connections"),where("familyUid","==",profile.uid)),{includeMetadataChanges:true},snap=>{
+      if(!active)return;
+      if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){setConnections(null);setFailure(true);return;}
+      setFailure(false);
+      setConnections(snap.docs.flatMap(d=>{
+        const v=d.data();
+        return v.status==="connected"&&v.familyUid===profile.uid&&typeof v.seniorUid==="string"&&typeof v.seniorDisplayName==="string"
+          ?[{id:d.id,seniorUid:v.seniorUid,seniorDisplayName:v.seniorDisplayName}]:[];
+      }));
+    },()=>{if(active){setConnections(null);setFailure(true);}});
+    return()=>{active=false;unsub();};
+  },[family,profile.uid,retry]);
+  const selected=connections?.find(c=>c.id===chosen)??connections?.[0];
+  const scope:AssistantScope=family?{seniorUid:selected?.seniorUid??"",connectionId:selected?.id}:{seniorUid:profile.uid};
+  function back(){if(router.canGoBack())router.back();else router.replace(family?"/home/family":"/home/senior");}
+  return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
+    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS==="ios"?"padding":undefined}>
+      <View style={s.header}><Action label="‹" onPress={back}/><View style={s.flex}><Text style={s.title}>Trợ lý MediCare</Text><Text style={s.muted}>AI cục bộ · Qwen3</Text></View></View>
+      <Text style={s.notice}>Trợ lý AI hỗ trợ cung cấp thông tin, không thay thế bác sĩ hoặc dược sĩ.</Text>
+      {family&&<View style={s.selector}>
+        <View style={s.row}><View style={s.flex}><Text style={s.muted}>Hồ sơ đang theo dõi</Text><Text style={s.name}>{selected?.seniorDisplayName??"Chưa có hồ sơ được xác minh"}</Text></View>
+          {(connections?.length??0)>1&&<Action label={picker?"Đóng":"Đổi"} onPress={()=>setPicker(v=>!v)}/>}</View>
+        {picker&&connections?.map(c=><Action key={c.id} label={(selected?.id===c.id?"✓ ":"")+c.seniorDisplayName} onPress={()=>{setChosen(c.id);setPicker(false);}}/>)}
+        {failure&&<><Text style={s.muted}>Chưa xác minh được kết nối từ máy chủ.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></>}
+      </View>}
+      <Chat key={profile.uid+":"+scope.seniorUid+":"+(scope.connectionId??"self")} profile={profile} scope={scope}/>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
+}
+function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
+  const router=useRouter();
+  const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[last,setLast]=useState(""),[speaking,setSpeaking]=useState<number|null>(null);
+  const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
+  const alive=useRef(true),lock=useRef(false);
+  const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
+  const clear=useCallback(()=>{
+    version.current++;controller.current?.abort();controller.current=null;lock.current=false;
+    stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
+  },[stopSpeech]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;controller.current?.abort();speechVersion.current++;void Speech.stop().catch(()=>{});};},[]);
+  useFocusEffect(useCallback(()=>()=>{clear();},[clear]));
+  useEffect(()=>{
+    const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
+    return()=>listener.remove();
+  },[clear]);
+  // Pair listener clears the entire chat on revocation, a cache-only snapshot, or reconnection.
+  useEffect(()=>{
+    if(profile.role!=="family"||!scope.connectionId||!services)return;
+    return onSnapshot(
+      // Only the already-selected connection document; existing Rules enforce participant access.
+      query(collection(services.db,"connections"),where("familyUid","==",profile.uid)),
+      {includeMetadataChanges:true},
+      snap=>{
+        const row=snap.docs.find(d=>d.id===scope.connectionId);
+        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites||!row||row.data().status!=="connected"||row.data().seniorUid!==scope.seniorUid)clear();
+      },()=>clear());
+  },[profile.role,profile.uid,scope.connectionId,scope.seniorUid,clear]);
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  flex: { flex: 1 },
-  header: {
-    minHeight: 60,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  back: { width: 34, height: 42, justifyContent: "center" },
-  backText: { color: colors.primary, fontSize: 34, lineHeight: 38 },
-  avatar: {
-    width: 40, height: 40, borderRadius: 14, backgroundColor: colors.soft,
-    alignItems: "center", justifyContent: "center",
-  },
-  avatarText: { color: colors.primary, fontSize: 25, fontWeight: "800" },
-  headerCopy: { flex: 1, gap: 2 },
-  headerTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
-  headerSubtitle: { color: colors.muted, fontSize: 12 },
-  localBadge: {
-    flexDirection: "row", alignItems: "center", gap: 5,
-    paddingHorizontal: 9, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.soft,
-  },
-  localDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#16A34A" },
-  localText: { color: colors.primaryDark, fontSize: 10, fontWeight: "800" },
-  notice: {
-    flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 10,
-    backgroundColor: colors.soft,
-  },
-  noticeIcon: { color: colors.primary, fontSize: 17, fontWeight: "800" },
-  noticeText: { flex: 1, color: colors.primaryDark, fontSize: 12, lineHeight: 18 },
-  chatContent: { padding: 16, gap: 14, flexGrow: 1 },
-  messageRow: { flexDirection: "row", alignItems: "flex-end", gap: 7, maxWidth: "94%" },
-  userRow: { alignSelf: "flex-end", justifyContent: "flex-end" },
-  messageAvatar: {
-    width: 27, height: 27, borderRadius: 10, backgroundColor: colors.soft,
-    alignItems: "center", justifyContent: "center",
-  },
-  messageAvatarText: { color: colors.primary, fontSize: 17, fontWeight: "800" },
-  bubble: { paddingHorizontal: 14, paddingVertical: 11, borderRadius: 17, maxWidth: "100%" },
-  assistantBubble: {
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderBottomLeftRadius: 5,
-  },
-  userBubble: { backgroundColor: colors.primary, borderBottomRightRadius: 5 },
-  messageText: { color: colors.text, fontSize: 15, lineHeight: 22 },
-  userText: { color: colors.white },
-  thinking: { flexDirection: "row", alignItems: "center", gap: 9 },
-  thinkingText: { color: colors.muted, fontSize: 13 },
-  errorCard: {
-    padding: 12, borderRadius: 13, borderWidth: 1, borderColor: "#E7C7A5",
-    backgroundColor: "#FFF8EF", gap: 7,
-  },
-  errorText: { color: colors.warning, fontSize: 13, lineHeight: 19 },
-  dismissText: { color: colors.primary, fontWeight: "800", textAlign: "right" },
-  suggestions: { gap: 9, marginTop: 10 },
-  suggestionHeading: { color: colors.text, fontWeight: "800", fontSize: 14 },
-  suggestion: {
-    flexDirection: "row", alignItems: "center", padding: 12, gap: 8,
-    borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  suggestionText: { flex: 1, color: colors.primaryDark, fontSize: 13, lineHeight: 19 },
-  suggestionArrow: { color: colors.primary, fontSize: 24 },
-  setupCard: {
-    backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1,
-    borderRadius: 16, padding: 14, gap: 8, marginTop: 12,
-  },
-  setupTitle: { color: colors.text, fontSize: 16, fontWeight: "800" },
-  setupText: { color: colors.warning, fontSize: 14, lineHeight: 20 },
-  setupHint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  composer: {
-    flexDirection: "row", alignItems: "flex-end", gap: 9,
-    paddingHorizontal: 12, paddingTop: 10, paddingBottom: 5,
-    borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface,
-  },
-  input: {
-    flex: 1, minHeight: 48, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 11,
-    borderRadius: 16, borderWidth: 1, borderColor: colors.border,
-    backgroundColor: colors.background, color: colors.text, fontSize: 15,
-  },
-  sendButton: {
-    width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center",
-    backgroundColor: colors.primary,
-  },
-  sendDisabled: { opacity: 0.45 },
-  sendText: { color: colors.white, fontSize: 21, fontWeight: "800" },
-  privacyNote: {
-    paddingHorizontal: 14, paddingBottom: 4, paddingTop: 2, textAlign: "center",
-    color: colors.muted, backgroundColor: colors.surface, fontSize: 10, lineHeight: 15,
-  },
+  function add(item:Omit<Message,"id">){
+    setMessages(items=>[...items,{...item,id:++ids.current}].slice(-30));
+  }
+  async function send(value:string,retry=false){
+    const question=value.trim();
+    if(!question||lock.current)return;
+    lock.current=true;const ticket=++version.current;
+    const current=new AbortController();controller.current=current;
+    stopSpeech();setBusy(true);setError("");setLast(question);setDraft("");
+    if(!retry)add({role:"user",text:question});
+    const intent=classify(question);
+    const isCurrent=()=>alive.current&&ticket===version.current&&!current.signal.aborted;
+    try{
+      if(intent.kind==="safe"){
+        if(isCurrent())add({role:"assistant",text:intent.text,source:"safe"});
+      }else if(intent.kind==="data"){
+        if(!scope.seniorUid){if(isCurrent())add({role:"assistant",text:"Hãy chọn người cao tuổi đang kết nối để xem hồ sơ.",source:"safe"});return;}
+        const answer=await readAssistantData(profile,scope,intent.action);
+        if(isCurrent())add({role:"assistant",text:answer.text,source:"data",schedule:answer.schedule});
+      }else{
+        const reply=await sendAssistantTopic(intent.topic,current.signal);
+        if(isCurrent())add({role:"assistant",text:reply,source:"ai"});
+      }
+    }catch(cause){
+      if(isCurrent()){
+        if(intent.kind==="data"){
+          setMessages(items=>items.filter(m=>m.source!=="data"));
+          setError("Chưa đọc được hồ sơ từ máy chủ hoặc quyền truy cập đã thay đổi. Hãy kiểm tra kết nối và thử lại.");
+        }else setError(assistantErrorMessage(cause));
+      }
+    }finally{if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}}
+  }
+  function cancel(){
+    version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
+  }
+  async function speak(message:Message){
+    if(speaking===message.id){stopSpeech();return;}
+    stopSpeech();const ticket=++speechVersion.current;setSpeaking(message.id);
+    try{
+      await Speech.stop();
+      const voices=await Speech.getAvailableVoicesAsync();
+      if(!alive.current||ticket!==speechVersion.current)return;
+      const voice=voices.find(v=>v.language.toLowerCase().startsWith("vi"));
+      if(!voice){setSpeaking(null);setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");return;}
+      const done=()=>{if(alive.current&&ticket===speechVersion.current)setSpeaking(null);};
+      const chunks=message.text.match(/[\s\S]{1,1000}/g)??[];
+      const next=(i:number)=>{
+        if(!alive.current||ticket!==speechVersion.current)return;
+        if(i>=chunks.length){done();return;}
+        Speech.speak(chunks[i],{language:"vi-VN",voice:voice.identifier,rate:0.87,onDone:()=>next(i+1),onStopped:done,onError:()=>{done();}});
+      };next(0);
+    }catch{if(alive.current&&ticket===speechVersion.current){setSpeaking(null);setError("Không thể đọc câu trả lời.");}}
+  }
+  const setup=getAssistantSetupError();
+  return <>
+    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label="＋ Hội thoại mới" onPress={clear}/></View>
+    <ScrollView ref={scroll} style={s.flex} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:true})}>
+      {!messages.length&&<View style={s.welcome}><Text style={s.title}>Bạn cần hỗ trợ gì?</Text><Text style={s.muted}>Hỏi về thuốc, lịch uống hoặc cách sử dụng ứng dụng.</Text>
+        {suggestions.map(text=><Action key={text} label={text} onPress={()=>void send(text)} disabled={busy}/>)}
+        <Action label="Bạn là ai?" onPress={()=>void send("Bạn là ai?")} disabled={busy}/></View>}
+      {messages.map(m=><View key={m.id} style={[s.bubble,m.role==="user"?s.user:s.assistant]}>
+        {m.role==="assistant"&&<Text style={s.source}>{m.source==="data"?"Hồ sơ · tại thời điểm hỏi":m.source==="ai"?"AI · nội dung đã kiểm soát":"Hướng dẫn an toàn"}</Text>}
+        <Text style={[s.message,m.role==="user"&&s.userText]}>{m.text}</Text>
+        {m.role==="assistant"&&<View style={s.actions}>
+          <Action label={speaking===m.id?"■ Dừng đọc":"▷ Nghe"} onPress={()=>void speak(m)}/>
+          {m.schedule&&<Action label="Xem lịch" onPress={()=>router.push({pathname:"/medication-schedule",params:{seniorUid:scope.seniorUid}})}/>}
+        </View>}
+      </View>)}
+      {busy&&<View style={s.row}><ActivityIndicator color={colors.primary}/><Text style={[s.muted,s.flex]}>Đang xử lý...</Text><Action label="Dừng" onPress={cancel}/></View>}
+      {!!error&&<View style={s.error}><Text style={s.errorText}>{error}</Text><View style={s.actions}><Action label="Thử lại" disabled={busy||!last} onPress={()=>void send(last,true)}/><Action label="Đóng" onPress={()=>setError("")}/></View></View>}
+    </ScrollView>
+    <View style={s.composer}>
+      <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
+    </View>
+    <Text style={s.privacy}>Hồ sơ chỉ đọc trong ứng dụng. AI LAN chỉ nhận mã chủ đề công khai.</Text>
+  </>;
+}
+const s=StyleSheet.create({
+  safe:{flex:1,backgroundColor:colors.background},flex:{flex:1},
+  header:{minHeight:52,flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:12,backgroundColor:colors.surface},
+  title:{fontSize:19,fontWeight:"800",color:colors.text},muted:{fontSize:13,lineHeight:19,color:colors.muted},name:{fontSize:16,fontWeight:"800",color:colors.text},
+  notice:{fontSize:12,lineHeight:18,paddingHorizontal:14,paddingVertical:8,backgroundColor:colors.soft,color:colors.primaryDark},
+  selector:{paddingHorizontal:12,paddingVertical:6,gap:3,borderBottomWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
+  row:{flexDirection:"row",alignItems:"center",gap:8},toolbar:{flexDirection:"row",alignItems:"center",paddingHorizontal:12,gap:6},
+  action:{minHeight:44,minWidth:44,paddingHorizontal:10,paddingVertical:7,justifyContent:"center",borderRadius:10},actionText:{color:colors.primaryDark,fontSize:14,fontWeight:"700"},disabled:{opacity:0.45},
+  content:{padding:14,gap:12,flexGrow:1},welcome:{gap:6,padding:10},
+  bubble:{maxWidth:"94%",padding:12,borderRadius:16,gap:5,flexShrink:1},user:{alignSelf:"flex-end",backgroundColor:colors.primary},assistant:{alignSelf:"flex-start",backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border},
+  source:{fontSize:11,fontWeight:"700",color:colors.primaryDark},message:{fontSize:16,lineHeight:24,color:colors.text},userText:{color:colors.white,fontSize:16,fontWeight:"700"},
+  actions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center"},error:{backgroundColor:"#FFF8EF",borderRadius:12,padding:10},errorText:{color:colors.warning,fontSize:14,lineHeight:20},
+  composer:{flexDirection:"row",alignItems:"flex-end",gap:8,padding:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
+  input:{flex:1,minHeight:48,maxHeight:100,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:14,color:colors.text,fontSize:16,backgroundColor:colors.background},
+  send:{minHeight:48,minWidth:56,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.primary},privacy:{textAlign:"center",fontSize:10,color:colors.muted,paddingBottom:5,paddingHorizontal:12,backgroundColor:colors.surface}
 });
