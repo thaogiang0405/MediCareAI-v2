@@ -173,7 +173,7 @@ function hasActiveEmergency(q: string): boolean {
     "dau nguc","tuc nguc","kho tho","nghet tho","khong tho duoc","khong the tho duoc",
     "bat tinh","ngat xiu","ngat do","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
     "noi kho","co giat","qua lieu","uong nham thuoc","ngo doc","di ung nang","sung moi",
-    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","tu tu","muon tu tu","co y dinh tu hai","muon tu hai ban than",
+    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","muon tu tu","co y dinh tu tu","nghi den tu tu","co y dinh tu hai","muon tu hai ban than",
     "cap cuu","dau dau du doi","dau dau dot ngot","mat thi luc dot ngot"
   ];
   return phrases.some(phrase=>hasPhrase(q,phrase)&&!isNegatedOccurrence(q,phrase));
@@ -189,7 +189,7 @@ export const unknown = "Tôi chưa hiểu rõ câu hỏi. Bạn có thể hỏi 
 const guideRules: [Topic, readonly string[]][] = [
   ["intro",[
     "ban la ai","gioi thieu medicare","gioi thieu chuc nang","gioi thieu nhung chuc nang","hay gioi thieu nhung chuc nang cham soc suc khoe ma ung dung ho tro",
-    "ung dung co chuc nang gi","ung dung ho tro nhung gi","ung dung giup gi","medicare giup gi",
+    "ung dung co chuc nang gi","ung dung ho tro nhung gi","ung dung giup gi","ung dung medicare giup toi nhung gi","medicare giup toi nhung gi","medicare ho tro gi","medicare giup gi",
     "tro ly giup duoc gi","cac tinh nang cham soc","chuc nang cham soc suc khoe","toi co the lam gi trong ung dung"
   ]],
   ["schedule",[
@@ -209,7 +209,7 @@ const guideRules: [Topic, readonly string[]][] = [
   ]],
   ["proposals",[
     "cach gui de xuat","lam the nao de gui de xuat","gui de xuat thuoc","de xuat them thuoc",
-    "de nghi sua thuoc","de xuat ngung thuoc","duyet de xuat thuoc","tu choi de xuat thuoc"
+    "de nghi sua thuoc","de xuat ngung thuoc","duyet de xuat thuoc","tu choi de xuat thuoc","cach duyet de xuat","lam the nao de duyet de xuat","cach tu choi de xuat"
   ]],
   ["manageMedication",[
     "cach them thuoc","them thuoc moi","them thuoc trong ung dung","sua thong tin thuoc",
@@ -222,11 +222,11 @@ const guideRules: [Topic, readonly string[]][] = [
   ]],
   ["permissions",[
     "nguoi cham soc co the lam gi","nguoi than co the xem gi","ai duoc sua thuoc","ai co quyen thay doi thuoc",
-    "quyen cua nguoi cham soc","quyen truy cap ho so","ai duoc duyet de xuat"
+    "quyen cua nguoi cham soc","quyen truy cap ho so","ai duoc duyet de xuat","ai co quyen sua danh sach thuoc","ai duoc sua danh sach thuoc","ai duoc thay doi thuoc"
   ]],
   ["privacy",[
-    "du lieu co an toan","ai xem duoc ho so","ai duoc xem du lieu","du lieu co gui cho ai",
-    "du lieu co gui len mang","am thanh duoc xu ly o dau","thong tin ca nhan co duoc gui cho ai"
+    "du lieu co an toan","du lieu suc khoe cua toi co an toan","du lieu cua toi co an toan","thong tin suc khoe co an toan","ai xem duoc ho so","ai duoc xem du lieu","du lieu co gui cho ai",
+    "du lieu co gui len mang","am thanh duoc xu ly o dau","am thanh cua toi duoc xu ly o dau","thong tin ca nhan co duoc gui cho ai"
   ]],
   ["profile",[
     "cap nhat ho so","doi ten tai khoan","sua ten ca nhan","xem ho so ca nhan","dang xuat tai khoan","doi thong tin ca nhan"
@@ -235,7 +235,7 @@ const guideRules: [Topic, readonly string[]][] = [
     "quen mat khau","lay lai mat khau","dat lai mat khau","khong dang nhap duoc","loi dang nhap","doi mat khau"
   ]],
   ["sleep",[
-    "giac ngu quan trong nhu the nao","thoi quen ngu tot","cach duy tri gio ngu","toi bi mat ngu","toi kho ngu"
+    "giac ngu quan trong nhu the nao","thoi quen ngu tot","cach duy tri gio ngu","toi bi mat ngu","toi kho ngu","thuong xuyen mat ngu","mat ngu keo dai","kho ngu keo dai"
   ]]
 ];
 
@@ -276,7 +276,7 @@ export function classify(text: string): Intent {
   }
 
   // Inventory/remaining-pill counts are not stored by the current data model.
-  if(hasAnyPhrase(q,["con bao nhieu vien","con may vien","so vien con lai","thuoc sap het","con thuoc khong","het thuoc chua","luong thuoc con lai"])){
+  if(hasAnyPhrase(q,["con bao nhieu vien","con may vien","so vien con lai","thuoc sap het","thuoc cua toi sap het","con thuoc khong","het thuoc chua","luong thuoc con lai","toi con du thuoc khong"])){
     return {kind:"safe",text:inventoryUnavailable};
   }
 
@@ -305,7 +305,7 @@ export function classify(text: string): Intent {
   }
   if(hasAnyPhrase(q,[
     "loai thuoc","danh sach thuoc","dang dung thuoc","dang su dung thuoc","thuoc nao dang dung","thuoc nao dang su dung","dang su dung thuoc nao","dang dung thuoc nao",
-    "toi dang uong nhung thuoc nao","toi dang su dung nhung thuoc nao","toi dang uong loai thuoc nao","danh sach thuoc dang dung"
+    "toi dang uong nhung thuoc nao","toi dang su dung nhung thuoc nao","toi dang uong loai thuoc nao","dang uong nhung loai thuoc nao","toi dang uong thuoc gi","toi dang dung thuoc gi","thuoc gi toi dang uong","danh sach thuoc dang dung"
   ]))return {kind:"data",action:"medications"};
 
   if(hasAnyPhrase(q,["de xuat cua toi","de xuat thuoc cua toi","de xuat tu nguoi than","de xuat da gui"])){
