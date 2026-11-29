@@ -76,6 +76,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
+    if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
+    if(callRestartTimer.current){clearTimeout(callRestartTimer.current);callRestartTimer.current=null;}
     voiceController.current?.abort();voiceController.current=null;
     if(recordingRef.current){
       recordingRef.current=false;
@@ -86,37 +88,67 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
     if(alive.current){setRecording(false);setTranscribing(false);}
   },[recorder]);
-  async function startRecording(){
-    if(busy||transcribing||recordingRef.current)return;
+  async function startRecording(forCall=false){
+    if(busy||transcribing||recordingRef.current||(forCall&&!callActiveRef.current))return;
     const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
-    if(setup){setError(setup);return;}
+    if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
     try{
       setError("");stopSpeech();
       const permission=await AudioModule.requestRecordingPermissionsAsync();
       if(ticket!==voiceVersion.current||!alive.current)return;
-      if(!permission.granted){setError("MediCare cần quyền micro để nhận diện giọng nói. Bạn có thể bật quyền trong Cài đặt iPhone.");return;}
+      if(!permission.granted){
+        setError("MediCare cần quyền micro để trò chuyện bằng giọng nói. Bạn có thể bật quyền trong Cài đặt iPhone.");
+        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+        return;
+      }
       await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true});
       if(ticket!==voiceVersion.current||!alive.current){await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       await recorder.prepareToRecordAsync();
       if(ticket!==voiceVersion.current||!alive.current){try{await recorder.stop();}catch{}await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       recorder.record();
       recordingRef.current=true;setRecording(true);
-      recordingTimer.current=setTimeout(()=>{void stopRecording();},20_000);
+      if(forCall){
+        setCallPhase("listening");
+        segmentStartedAt.current=Date.now();speechDetected.current=false;silenceStartedAt.current=0;
+        meterTimer.current=setInterval(()=>{
+          if(!callActiveRef.current||!recordingRef.current)return;
+          const elapsed=Date.now()-segmentStartedAt.current;
+          let meter:number|undefined;
+          try{meter=recorder.getStatus().metering;}catch{}
+          if(typeof meter==="number"){
+            if(meter>-42){speechDetected.current=true;silenceStartedAt.current=0;}
+            else if(speechDetected.current&&elapsed>900){
+              if(!silenceStartedAt.current)silenceStartedAt.current=Date.now();
+              if(Date.now()-silenceStartedAt.current>=1100)void stopRecording(true);
+            }
+          }
+          if(elapsed>=20_000)void stopRecording(true);
+        },250);
+      }
+      recordingTimer.current=setTimeout(()=>{void stopRecording(forCall);},20_000);
     }catch{
       recordingRef.current=false;setRecording(false);
+      if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
       try{await recorder.stop();}catch{}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
-      if(ticket===voiceVersion.current&&alive.current)setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
+      if(ticket===voiceVersion.current&&alive.current){
+        setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
+        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+      }
     }
   }
-  async function stopRecording(){
+  async function stopRecording(autoSend=false){
     if(!recordingRef.current)return;
     const ticket=voiceVersion.current;
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
+    if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     recordingRef.current=false;setRecording(false);setTranscribing(true);setError("");
+    if(autoSend&&callActiveRef.current)setCallPhase("transcribing");
     let uri:string|null=null;
     let current:AbortController|null=null;
+    let autoTranscript:string|null=null;
+    let noSpeech=false;
     try{
       await recorder.stop();
       uri=recorder.uri;
@@ -125,14 +157,29 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(!uri)throw new Error("voice-empty");
       current=new AbortController();voiceController.current=current;
       const recognized=await transcribeVoice(uri,current.signal);
-      if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted)setDraft(existing=>existing.trim()?existing.trim()+" "+recognized:recognized);
+      if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted){
+        if(autoSend&&callActiveRef.current)autoTranscript=recognized;
+        else setDraft(existing=>existing.trim()?existing.trim()+" "+recognized:recognized);
+      }
     }catch(cause){
-      if(alive.current&&ticket===voiceVersion.current&&!current?.signal.aborted){setLast("");setError(voiceErrorMessage(cause));}
+      const code=cause instanceof Error?cause.message:"";
+      noSpeech=code==="voice-no-speech"||code==="voice-empty";
+      if(alive.current&&ticket===voiceVersion.current&&!current?.signal.aborted&&!noSpeech){
+        setLast("");setError(voiceErrorMessage(cause));
+        if(autoSend){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+      }
     }finally{
       if(voiceController.current===current)voiceController.current=null;
       if(uri){try{new File(uri).delete();}catch{}}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
       if(alive.current&&ticket===voiceVersion.current)setTranscribing(false);
+    }
+    if(ticket!==voiceVersion.current||!alive.current)return;
+    if(autoTranscript&&callActiveRef.current){
+      setCallPhase("thinking");
+      await send(autoTranscript,false,true);
+    }else if(autoSend&&callActiveRef.current&&noSpeech){
+      callRestartTimer.current=setTimeout(()=>{callRestartTimer.current=null;void startRecording(true);},550);
     }
   }
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
