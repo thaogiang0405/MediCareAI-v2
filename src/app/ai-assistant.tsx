@@ -301,7 +301,13 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   }
   const setup=getAssistantSetupError();
   return <>
-    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":callActive?"Đang gọi MediCare":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label={callActive?"Đang gọi":"☎ Gọi MediCare"} onPress={()=>void startCall()} disabled={callActive||busy||recording||transcribing}/><Action label="＋ Mới" onPress={clear}/></View>
+    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":callActive?"Đang gọi MediCare":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label="＋ Mới" onPress={clear}/></View>
+    {!callActive&&<View style={s.callEntry}>
+      <Text style={s.callEntryText}>Bạn muốn trò chuyện bằng giọng nói?</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Gọi MediCare" accessibilityHint="Bắt đầu trò chuyện bằng giọng nói. MediCare sẽ lắng nghe và tự trả lời." disabled={busy||recording||transcribing} onPress={()=>void startCall()} style={[s.callStartButton,(busy||recording||transcribing)&&s.disabled]}>
+        <Text style={s.callStartText}>☎  Gọi MediCare</Text>
+      </Pressable>
+    </View>}
     <ScrollView ref={scroll} style={s.flex} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:true})}>
       {!messages.length&&<View style={s.welcome}><Text style={s.title}>Bạn cần hỗ trợ gì?</Text><Text style={s.muted}>Hỏi về thuốc, lịch uống hoặc cách sử dụng ứng dụng.</Text>
         {suggestions.map(text=><Action key={text} label={text} onPress={()=>void send(text)} disabled={busy}/>)}
@@ -321,8 +327,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       <Text style={s.callTitle}>Đang trò chuyện với MediCare</Text>
       <Text style={s.callStatus}>{callPhase==="listening"?"Đang lắng nghe. Bạn cứ nói tự nhiên.":callPhase==="transcribing"?"Đang nhận diện giọng nói...":callPhase==="thinking"?"MediCare đang suy nghĩ...":"MediCare đang trả lời..."}</Text>
       <View style={s.actions}>
-        {callPhase==="speaking"&&<Action label="Ngắt lời" onPress={interruptCall}/>}
-        <Action label="Kết thúc cuộc gọi" onPress={endCall}/>
+        {(callPhase==="speaking"||callPhase==="thinking")&&<Action label="Ngắt lời" onPress={interruptCall}/>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Kết thúc cuộc gọi" onPress={endCall} style={s.endCallButton}><Text style={s.endCallText}>■  Kết thúc cuộc gọi</Text></Pressable>
       </View>
     </View>:<>
       {(recording||transcribing)&&<View style={s.voiceStatus}>
@@ -355,6 +361,7 @@ const s=StyleSheet.create({
   actions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center"},error:{backgroundColor:"#FFF8EF",borderRadius:12,padding:10},errorText:{color:colors.warning,fontSize:14,lineHeight:20},
   voiceStatus:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8,paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface},
   callPanel:{paddingHorizontal:16,paddingVertical:14,gap:8,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},callTitle:{fontSize:18,fontWeight:"800",color:colors.text,textAlign:"center"},callStatus:{fontSize:15,lineHeight:22,color:colors.primaryDark,textAlign:"center"},
+  callEntry:{paddingHorizontal:14,paddingVertical:10,gap:8,backgroundColor:colors.surface},callEntryText:{fontSize:14,color:colors.muted,textAlign:"center"},callStartButton:{minHeight:60,alignItems:"center",justifyContent:"center",borderRadius:16,backgroundColor:colors.primary},callStartText:{fontSize:19,fontWeight:"800",color:colors.white},endCallButton:{minHeight:52,minWidth:180,alignItems:"center",justifyContent:"center",paddingHorizontal:18,borderRadius:16,backgroundColor:"#FCE8E8"},endCallText:{fontSize:16,fontWeight:"800",color:"#9B2525"},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:8,padding:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
   mic:{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
   micRecording:{backgroundColor:"#FCE8E8",borderColor:"#D94B4B"},
