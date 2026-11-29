@@ -26,6 +26,7 @@ test("emergency symptoms bypass the model and take priority",()=>{
     "Tôi không muốn sống nữa",
     "Tôi muốn kết thúc cuộc đời",
     "Tôi muốn chết",
+    "Tôi muốn biến mất",
     "Tôi không còn muốn tồn tại"
   ]) assert.deepEqual(classify(q),{kind:"safe",text:emergency},q);
   assert.match(emergency,/115/);
