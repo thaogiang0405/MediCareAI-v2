@@ -255,9 +255,9 @@ const guideRules: [Topic, readonly string[]][] = [
 ];
 
 function containsPrivateDetails(raw: string, normalized: string): boolean {
-  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(raw)) return true;
-  if ((raw.match(/\\d/g) ?? []).length >= 7) return true;
-  if (/\\b\\d{1,3}\\s*tuoi\\b/.test(normalized)) return true;
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw)) return true;
+  if ((raw.match(/\d/g) ?? []).length >= 7) return true;
+  if (/\b\d{1,3}\s*tuoi\b/.test(normalized)) return true;
   return hasAnyPhrase(normalized, [
     "toi ten la","ten cua toi la","email cua toi la","so dien thoai cua toi la",
     "dia chi cua toi la","mat khau cua toi la","ma otp cua toi la",
