@@ -137,3 +137,14 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Verify authenticated chat request from the iPhone, then design the in-app chat UI and session handling.
 - [ ] Review Firebase authorization and data-minimization before any future retrieval of personal medication data. The model must never write medication records or independently decide doses.
 - [ ] Test iPhone/Expo Go, failure states, local-network permissions and privacy controls. No Phase 07 PR or merge yet.
+
+### Phase 07 — Local assistant app integration (implementation added; device test pending)
+- Added `src/features/ai/assistant.ts`: typed client for the authenticated local proxy, request-history validation, safe error mapping and no persistence.
+- Added `src/app/ai-assistant.tsx`: Vietnamese chat screen with safety notice, loading/error states, bounded in-memory conversation, and no Firestore/health-data retrieval.
+- Added `src/features/ai/AssistantHomeCard.tsx` to both senior and caregiver home screens; registered the protected route in the authenticated Stack.
+- Documented `EXPO_PUBLIC_MEDICARE_AI_PROXY_URL` and `EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN` in `.env.example`. The temporary token is a development credential bundled into the Expo app; use only on a trusted private Wi-Fi network and never commit the actual token or use this design in production.
+- Owner confirmed the iPhone Safari health check returned the expected JSON from the Windows proxy. This confirms LAN reachability only; authenticated chat, Expo Go HTTP/Local Network permissions, TypeScript, ESLint, and physical-device chat remain unverified.
+- [ ] Add the proxy URL/token to the existing local `.env` without replacing Firebase settings; restart Expo with cache cleared.
+- [ ] Run typecheck, lint, unit tests and Expo Doctor on Windows; fix all failures before device acceptance.
+- [ ] Test a real Vietnamese chat question from the new in-app assistant screen on iPhone. Do not send real health or medication data in this prototype.
+- [ ] Review token lifecycle and replace this temporary development proxy with a properly authenticated, TLS-protected backend before any wider deployment.
