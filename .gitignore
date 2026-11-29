@@ -9,3 +9,9 @@ web-build/
 coverage/
 .DS_Store
 Thumbs.db
+scripts/voice/.venv/
+scripts/voice/certs/
+scripts/voice/__pycache__/
+*.pem
+*.key
+*.cer
