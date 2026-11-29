@@ -58,6 +58,9 @@ jobs:
       - name: Firestore Rules Emulator tests
         run: npm run test:rules
 
+      - name: Local Whisper server Python syntax
+        run: python3 -m py_compile scripts/voice/voice_server.py
+
       - name: Expo Doctor
         run: npx expo-doctor
 
