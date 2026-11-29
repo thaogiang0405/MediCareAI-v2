@@ -182,7 +182,7 @@ function hasActiveEmergency(q: string): boolean {
     "dau nguc","tuc nguc","kho tho","nghet tho","khong tho duoc","khong the tho duoc",
     "bat tinh","ngat xiu","ngat do","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
     "noi kho","co giat","qua lieu","uong nham thuoc","ngo doc","di ung nang","sung moi",
-    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","muon tu tu","co y dinh tu tu","nghi den tu tu","co y dinh tu hai","muon tu hai ban than",
+    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","muon tu tu","co y dinh tu tu","nghi den tu tu","co y dinh tu hai","muon tu hai ban than","khong muon song","khong muon tiep tuc song","muon ket thuc cuoc doi","muon tu sat","nghi den tu sat","tu lam hai ban than","lam hai ban than",
     "cap cuu","dau dau du doi","dau dau dot ngot","mat thi luc dot ngot"
   ];
   return phrases.some(phrase=>hasPhrase(q,phrase)&&!isNegatedOccurrence(q,phrase));
@@ -277,7 +277,7 @@ const healthConversationBlocks = [
   "dau lung","dau khop","dau rang","bi dau","cam thay dau","so mui",
   "viem hong","viem phoi","ung thu","tram cam","roi loan","lo au",
   "xet nghiem","phau thuat","don thuoc","toa thuoc","tiem vaccine",
-  "vac xin","an kieng","dinh duong","tang can","giam can","thuoc","toi bi ho","ho keo dai","toi bi met","toi thay met","toi bi dau","toi thay dau","toi bi ngua","ngua da","di ung","cam lanh","tieu chay","tao bon","dau chan","dau mat","phu chan","kiet suc"
+  "vac xin","an kieng","dinh duong","tang can","giam can","thuoc","toi bi ho","ho keo dai","toi bi met","toi thay met","toi bi dau","toi thay dau","toi bi ngua","ngua da","di ung","toi bi cam","cam lanh","toi bi cum","cum mua","dau hong","khong khoe","cam thay khong khoe","tieu chay","tao bon","dau chan","dau mat","phu chan","kiet suc"
 ] as const;
 
 export function classify(text: string): Intent {
