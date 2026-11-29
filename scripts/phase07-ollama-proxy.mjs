@@ -1,14 +1,32 @@
 // Development only: trusted private Wi-Fi. Conversations stay on the user's laptop; never expose this proxy to the Internet.
-import { createServer } from "node:http";
+import { createServer } from "node:https";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { networkInterfaces } from "node:os";
 import { topics, isTopic, classify } from "../src/features/ai/policy.ts";
 
 const PORT = Number(process.env.MEDICARE_AI_PROXY_PORT || 8765);
 const MODEL = "qwen3:4b-instruct";
 const TOKEN = randomBytes(32).toString("base64url");
 const OLLAMA_URL = "http://127.0.0.1:11434";
+const CERT_DIR = join(dirname(fileURLToPath(import.meta.url)), "voice", "certs");
 const MAX_BODY_BYTES = 12 * 1024;
+function findCertificatePair() {
+  let keys = [];
+  try {
+    keys = readdirSync(CERT_DIR).filter(name => /^\\d{1,3}(?:\\.\\d{1,3}){3}-key\\.pem$/.test(name))
+      .sort((a,b) => statSync(join(CERT_DIR,b)).mtimeMs - statSync(join(CERT_DIR,a)).mtimeMs);
+  } catch {}
+  for (const keyName of keys) {
+    const ip = keyName.slice(0, -"-key.pem".length);
+    const certPath = join(CERT_DIR, ip + ".pem");
+    const keyPath = join(CERT_DIR, keyName);
+    if (existsSync(certPath)) return { ip, cert: readFileSync(certPath), key: readFileSync(keyPath) };
+  }
+  throw new Error("Chưa có TLS certificate. Hãy chạy npm run voice:cert trước khi khởi động AI proxy.");
+}
+const TLS = findCertificatePair();
 let inFlight = false;
 let recent = [];
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) throw new Error("Invalid port");
@@ -116,15 +134,13 @@ async function handle(req,res) {
   } catch { send(res,503,{error:"local-model-unavailable"}); }
   finally { clearTimeout(timer);res.off("close",onClose);inFlight=false; }
 }
-const server=createServer((req,res)=>{void handle(req,res).catch(()=>send(res,500,{error:"internal-error"}));});
+const server=createServer({cert:TLS.cert,key:TLS.key,minVersion:"TLSv1.2"},(req,res)=>{void handle(req,res).catch(()=>send(res,500,{error:"internal-error"}));});
 server.requestTimeout=15000;
 server.headersTimeout=10000;
 server.on("error",e=>{console.error("Proxy startup failed:",e.message);process.exitCode=1;});
 server.listen(PORT,"0.0.0.0",()=>{
-  console.log("MediCare AI local proxy — approved topics and safe conversation.");
-  for(const [name,items] of Object.entries(networkInterfaces())) for(const item of items||[]) {
-    if(item.family==="IPv4"&&!item.internal&&isPrivateIPv4(item.address)) console.log(name+": http://"+item.address+":"+PORT+"/health");
-  }
+  console.log("MediCare AI local HTTPS proxy — approved topics and safe conversation.");
+  console.log("Health: https://"+TLS.ip+":"+PORT+"/health");
   console.log("Model:",MODEL);
   console.log("Temporary development token (do not share; changes on restart):\n"+TOKEN);
   console.log("Trusted LAN only. Conversation text is sent only to Ollama on this laptop. Never expose this proxy to the Internet.");
