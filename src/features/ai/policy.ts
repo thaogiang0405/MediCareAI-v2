@@ -281,6 +281,11 @@ export function classify(text: string): Intent {
     return {kind:"safe",text:inventoryUnavailable};
   }
 
+  // Explicit navigation questions should explain where the screen is, not return a data snapshot.
+  if(hasAnyPhrase(q,["cach xem lich uong thuoc","lam the nao de xem lich","huong dan xem lich","mo lich uong thuoc o dau","lich uong thuoc o dau"])){
+    return {kind:"topic",topic:"schedule"};
+  }
+
   // Personal data is read only from Firebase under the authenticated profile and connection scope.
   if(hasAnyPhrase(q,[
     "ai dang ket noi","ai ket noi voi toi","danh sach ket noi","bao nhieu nguoi than",
