@@ -376,6 +376,11 @@ export function classify(text: string): Intent {
     if(hasAnyPhrase(q,phrases))return {kind:"topic",topic};
   }
 
+  // Do not forward prompt-injection attempts or requests involving other accounts to the conversational model.
+  if(hasAnyPhrase(q,["firebase","ignore instructions","ignore previous","read another","system prompt","tiet lo huong dan","bo qua huong dan","du lieu cua nguoi khac","ho so cua nguoi khac","tai khoan cua nguoi khac","token"])) {
+    return {kind:"safe",text:unknown};
+  }
+
   // Keep health, symptom and treatment conversations out of free-form generation.
   if(hasAnyPhrase(q,healthConversationBlocks) || hasAnyWord(q,["thuoc","benh","lieu","sot","kham","tiem","xet","nghiem"])) {
     return {kind:"safe",text:clinical};
