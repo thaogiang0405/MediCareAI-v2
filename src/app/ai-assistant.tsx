@@ -121,7 +121,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(!uri)throw new Error("voice-empty");
       current=new AbortController();voiceController.current=current;
       const recognized=await transcribeVoice(uri,current.signal);
-      if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted)setDraft(recognized);
+      if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted)setDraft(existing=>existing.trim()?existing.trim()+" "+recognized:recognized);
     }catch(cause){
       if(alive.current&&ticket===voiceVersion.current&&!current?.signal.aborted){setLast("");setError(voiceErrorMessage(cause));}
     }finally{
