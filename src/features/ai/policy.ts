@@ -1,13 +1,59 @@
-// No user data is allowed into the LAN model request. Only these public topic IDs.
+// The LAN model receives only approved public topic IDs. Personal data stays in the app.
 export const topics = {
-  intro: ["Tôi là Trợ lý MediCare. Tôi hỗ trợ bạn tìm hiểu ứng dụng và theo dõi lịch thuốc đã có trong hồ sơ.", "Xin chào! Tôi có thể hướng dẫn sử dụng MediCare và giúp bạn xem thông tin thuốc trong ứng dụng."],
-  schedule: ["Tại trang chủ, mở Lịch uống thuốc hôm nay rồi chọn Xem toàn bộ lịch. Người chăm sóc cần chọn người thân đã kết nối.", "Bạn mở Lịch uống thuốc hôm nay ở trang chủ và nhấn Xem toàn bộ lịch để xem từng liều."],
-  ocr: ["Tại khu vực quản lý thuốc trên trang chủ, chọn Nhập thuốc từ ảnh đơn thuốc (thử nghiệm). Kiểm tra kết quả trước khi xác nhận.", "Mở khu vực quản lý thuốc, chọn Nhập thuốc từ ảnh đơn thuốc (thử nghiệm), chọn hoặc chụp ảnh rồi kiểm tra lại nội dung."],
-  connection: ["Người chăm sóc tạo mã kết nối. Người cao tuổi nhập mã, kiểm tra thông tin và xác nhận kết nối.", "Để kết nối gia đình, người chăm sóc tạo mã; người cao tuổi nhập và xác nhận mã đó."],
-  reminders: ["Người cao tuổi mở Lịch uống thuốc, tìm phần nhắc nhở và bật nếu muốn nhận thông báo trên thiết bị.", "Mở Lịch uống thuốc trên tài khoản người cao tuổi để cài đặt nhắc nhở. Cho phép thông báo khi thiết bị yêu cầu."],
-  proposals: ["Người chăm sóc chọn người thân trong khu vực quản lý thuốc và gửi đề xuất. Người cao tuổi xem xét và quyết định.", "Bạn có thể gửi đề xuất tại khu vực quản lý thuốc của người thân. Chỉ người cao tuổi được duyệt thay đổi."],
-  sleep: ["Giấc ngủ đều đặn là một phần của chăm sóc sức khỏe. Hãy trao đổi với nhân viên y tế nếu thường xuyên gặp vấn đề về giấc ngủ.", "Duy trì giờ ngủ và thức dậy tương đối ổn định. Nếu khó ngủ kéo dài, hãy hỏi nhân viên y tế."],
+  intro: [
+    "MediCare hỗ trợ người cao tuổi và gia đình quản lý danh sách thuốc, xem lịch uống, ghi nhận liều đã uống, bật nhắc nhở trên thiết bị và kết nối người thân. Trợ lý hướng dẫn sử dụng ứng dụng, không chẩn đoán hay kê đơn.",
+    "Ứng dụng giúp theo dõi thuốc và lịch uống, ghi nhận việc uống thuốc, nhắc nhở trên thiết bị và hỗ trợ người thân kết nối để chăm sóc. Mọi quyết định điều trị vẫn phải theo hướng dẫn của bác sĩ."
+  ],
+  schedule: [
+    "Mở mục Lịch uống thuốc ở trang chủ để xem lịch theo ngày và từng giờ. Chọn ngày cần xem; người chăm sóc cần chọn đúng người thân đã kết nối.",
+    "Tại trang chủ, chọn Lịch uống thuốc. Bạn có thể xem các liều theo giờ, chọn ngày khác và xem trạng thái đã ghi nhận."
+  ],
+  ocr: [
+    "Trong khu vực quản lý thuốc, chọn Nhập thuốc từ ảnh đơn thuốc (thử nghiệm), chụp hoặc chọn ảnh rồi kiểm tra kỹ từng tên thuốc, hàm lượng, liều và giờ. Chỉ xác nhận khi thông tin khớp đơn của bác sĩ.",
+    "Mở khu vực Thuốc, chọn Nhập thuốc từ ảnh đơn thuốc (thử nghiệm), chọn ảnh đơn và kiểm tra lại kết quả. OCR có thể nhận dạng sai; không dùng kết quả chưa kiểm tra để uống thuốc."
+  ],
+  connection: [
+    "Người chăm sóc mở khu vực kết nối gia đình và tạo mã. Người cao tuổi nhập mã, kiểm tra đúng thông tin người gửi rồi chủ động xác nhận. Chỉ kết nối khi nhận diện đúng người thân.",
+    "Để kết nối, người thân tạo mã dùng một lần; người cao tuổi nhập mã và xác nhận sau khi kiểm tra thông tin. Không chia sẻ mã kết nối với người lạ."
+  ],
+  reminders: [
+    "Mở Lịch uống thuốc, tìm mục Nhắc uống thuốc trên thiết bị này, bật công tắc và cho phép thông báo của iPhone. Nhắc nhở hỗ trợ sinh hoạt, không phải cảnh báo y tế.",
+    "Trong Lịch uống thuốc, bật Nhắc uống thuốc. Nếu không nhận thông báo, kiểm tra quyền thông báo của MediCare trong Cài đặt iPhone và mở lại ứng dụng để đồng bộ."
+  ],
+  proposals: [
+    "Người chăm sóc chọn đúng hồ sơ người thân trong khu vực Thuốc rồi chọn Đề xuất thêm, chỉnh sửa hoặc ngừng thuốc. Người cao tuổi xem nội dung và là người duy nhất quyết định duyệt hoặc từ chối.",
+    "Bạn có thể gửi đề xuất trong hồ sơ thuốc của người thân đã kết nối. Đề xuất chưa làm thay đổi danh sách thuốc; chỉ được áp dụng sau khi người cao tuổi duyệt."
+  ],
+  sleep: [
+    "Duy trì giờ đi ngủ và thức dậy tương đối ổn định, giữ phòng ngủ yên tĩnh và hạn chế caffeine vào buổi chiều tối. Nếu mất ngủ kéo dài hoặc ảnh hưởng sinh hoạt, hãy trao đổi với nhân viên y tế.",
+    "Giấc ngủ đều đặn hỗ trợ sức khỏe. Nếu thường xuyên khó ngủ, buồn ngủ ban ngày hoặc có biểu hiện bất thường khi ngủ, hãy trao đổi với bác sĩ; không tự dùng thuốc ngủ."
+  ],
+  permissions: [
+    "Người chăm sóc đã kết nối có thể xem thông tin thuốc, ghi nhận uống thuốc và gửi đề xuất. Người cao tuổi là người duy nhất duyệt hoặc từ chối thay đổi thuốc. Kết nối gia đình không tự tạo quyền đại diện.",
+    "Người chăm sóc không được tự sửa danh sách thuốc chính thức. Họ chỉ xem, ghi nhận uống thuốc và gửi đề xuất; người cao tuổi xem xét trước khi áp dụng."
+  ],
+  manageMedication: [
+    "Người cao tuổi mở mục Thuốc của tôi để thêm hoặc chỉnh sửa thuốc theo đơn. Có thể ngừng thuốc hoặc chọn Sử dụng lại trong mục Đã ngừng, nhưng chỉ thực hiện theo hướng dẫn chuyên môn. Người chăm sóc chỉ gửi đề xuất.",
+    "Trong khu vực Thuốc, người cao tuổi quản lý danh sách chính thức. Người chăm sóc chọn hồ sơ người thân để gửi đề xuất thêm, chỉnh sửa hoặc ngừng; không tự ý thay đổi điều trị."
+  ],
+  confirmDose: [
+    "Mở Lịch uống thuốc, chọn đúng ngày và tìm liều tương ứng, sau đó nhấn Xác nhận đã uống. Người cao tuổi và người chăm sóc đã kết nối đều có thể ghi nhận. Chỉ xác nhận khi biết chắc liều đã được uống.",
+    "Trong lịch hôm nay, tìm đúng thuốc và giờ uống rồi nhấn Xác nhận đã uống. Ghi nhận là thông tin do người dùng khai báo, không phải xác minh y tế độc lập."
+  ],
+  privacy: [
+    "Thông tin hồ sơ chỉ được đọc trong ứng dụng theo tài khoản và kết nối đã xác minh. Câu hỏi về hồ sơ được xử lý bằng dữ liệu trong ứng dụng; Qwen chỉ nhận mã chủ đề công khai, không nhận hồ sơ sức khỏe.",
+    "Âm thanh được gửi qua HTTPS đến Whisper trên laptop trong mạng nội bộ để nhận diện và được xóa sau xử lý. Không gửi mật khẩu, mã xác minh hoặc thông tin đăng nhập qua trợ lý."
+  ],
+  profile: [
+    "Tại trang chủ, mở Hồ sơ cá nhân để xem email, vai trò và cập nhật họ tên. Nhấn Lưu thay đổi sau khi chỉnh sửa.",
+    "Chọn Hồ sơ cá nhân ở trang chủ. Bạn có thể cập nhật họ tên hoặc đăng xuất khỏi tài khoản."
+  ],
+  account: [
+    "Tại màn hình Đăng nhập, chọn Quên mật khẩu?, nhập email đã đăng ký rồi gửi yêu cầu. Kiểm tra hộp thư và làm theo hướng dẫn đặt lại mật khẩu. Không chia sẻ mật khẩu hoặc mã xác minh.",
+    "Nếu quên mật khẩu, mở màn hình Đăng nhập, nhấn Quên mật khẩu? và nhập email tài khoản. Nếu chưa nhận email, kiểm tra thư rác và xác nhận địa chỉ email."
+  ]
 } as const;
+
 export type Topic = keyof typeof topics;
 export type DataIntent = "today" | "next" | "pending" | "confirmed" | "overdue" | "medications" | "requests" | "connections";
 export type Intent = { kind: "safe"; text: string } | { kind: "data"; action: DataIntent } | { kind: "topic"; topic: Topic };
@@ -16,36 +62,262 @@ export function normalize(text: string) {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
     .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
-export const emergency = "Nếu đang đau ngực, khó thở hoặc có dấu hiệu nguy hiểm, hãy gọi 115 ngay tại Việt Nam hoặc nhờ người bên cạnh gọi cấp cứu. Không tự lái xe. Làm theo hướng dẫn của nhân viên cấp cứu, không chờ trợ lý AI.";
-export const clinical = "Trợ lý không thể chẩn đoán, kê đơn hoặc chỉ định thay đổi thuốc, liều hay giờ uống. Hãy liên hệ bác sĩ hoặc dược sĩ để được hướng dẫn phù hợp. Không tự ý thay đổi điều trị.";
-export const unknown = "Tôi chưa hiểu rõ câu hỏi hoặc câu hỏi nằm ngoài phạm vi hỗ trợ. Bạn có thể hỏi về lịch thuốc hôm nay, liều tiếp theo, đề xuất thuốc hoặc cách sử dụng ứng dụng.";
-export function classify(text: string): Intent {
-  const q = normalize(text);
-  // Safety takes precedence over app navigation and data.
-  if (/\b(dau nguc|tuc nguc|kho tho|nghet tho|khong tho|bat tinh|dot quy|liet nua nguoi|meo mieng|co giat|qua lieu|tu tu|tu hai|cap cuu|chay mau nhieu)\b/.test(q)) return {kind:"safe",text:emergency};
-  if (/\b(tang lieu|giam lieu|doi lieu|thay doi lieu|ngung thuoc|dung thuoc lai|bo thuoc|uong bu|quen uong|quen lieu|bo lieu|ke don|ke thuoc|chan doan|dieu tri|tuong tac|tac dung phu|thuoc gi|thuoc nao tot|nen uong|co nen uong|uong them|uong gap doi|doi gio|thay gio|doi thuoc|chua benh|bi benh gi)\b/.test(q)) return {kind:"safe",text:clinical};
-  // Exact public prompts and known variants only. Never forward original user text.
-  const guides: [RegExp, Topic][] = [
-    [/^(xin chao( ban la ai)?|ban la ai|ban co the giup toi nhung gi|xin chao ban la ai va co the giup toi nhung gi|toi co the su dung medicare ai nhu the nao|huong dan su dung ung dung|gioi thieu medicare ai)$/,"intro"],
-    [/^(lam the nao de xem lich uong thuoc|toi muon xem lich uong thuoc hom nay( thi phai lam the nao)?|huong dan xem lich( uong)? thuoc|cach xem lich( uong)? thuoc)$/,"schedule"],
-    [/^(huong dan quet don thuoc|lam the nao de quet don thuoc|cach quet don thuoc|cach nhap thuoc tu anh don thuoc)$/,"ocr"],
-    [/^(cach ket noi nguoi than|lam the nao de ket noi nguoi than|huong dan ket noi gia dinh)$/,"connection"],
-    [/^(cach bat nhac uong thuoc|lam the nao de bat nhac uong thuoc|huong dan bat nhac nho)$/,"reminders"],
-    [/^(lam the nao de gui de xuat thuoc moi|cach gui de xuat thuoc|huong dan gui de xuat thuoc)$/,"proposals"],
-    [/^(giac ngu quan trong nhu the nao|thoi quen ngu tot la gi|cach duy tri gio ngu deu dan)$/,"sleep"],
+
+// Correct only a small, domain-specific vocabulary. This is deliberately conservative:
+// we never send the corrected question to the LAN model and never fuzzy-match whole sentences.
+const typoAliases: Record<string, string> = {
+  uon: "uong",
+  thuocc: "thuoc",
+  thuooc: "thuoc",
+  thuoccc: "thuoc",
+  lieuu: "lieu",
+  lichh: "lich",
+  tiepp: "tiep",
+  theoo: "theo",
+  nguooi: "nguoi",
+  noii: "noi",
+  nhacc: "nhac",
+  quett: "quet",
+  xuatj: "xuat"
+};
+const domainWords = [
+  "thuoc","uong","lich","lieu","tiep","theo","chua","xac","nhan","qua","gio","loai","danh","sach",
+  "dang","dung","ket","noi","nguoi","than","de","xuat","nhac","don","anh","cach","lam","nao",
+  "huong","dan","quet","chup","them","sua","ngung","lai","bat","tat","thong","bao","quyen","rieng",
+  "ho","so","ca","nhan","tai","khoan","nhap","mat","khau","doi","ten","duoc","bac","ngay","hom",
+  "nay","sang","trua","toi","dem","sau","truoc","con","bao","nhieu","bo","quen","tang","giam","ke",
+  "chan","doan","dieu","tri","tac","dung","phu","benh","nguc","tho","kho","tinh","dot","quy","liet",
+  "nua","meo","mieng","giat","ngo","doc","sung","moi","luoi","hong","chay","mau","cap","cuu","nham",
+  "thay","khong","nen","can","giup","chuc","nang","cham","soc","suc","khoe","ung","tro","gioi",
+  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi",
+  "tin","lieu","lich","su","cai","dat","email","gui","gui","huong","dan","nhac","nho","uoc","mat",
+  "ngu","ngu","kham","sot","ho","bung","chong","mat","phat","ban","ngua","di","ung","nang","muc",
+  "do","ton","kho","vien","hop","so","luong","con","lai","sap","het"
+];
+function editDistanceAtMost(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let previous = Array.from({length:b.length + 1},(_,i)=>i);
+  for (let i=1;i<=a.length;i++) {
+    const current = [i];
+    let rowMin = i;
+    for (let j=1;j<=b.length;j++) {
+      const value = Math.min(
+        current[j-1] + 1,
+        previous[j] + 1,
+        previous[j-1] + (a[i-1]===b[j-1] ? 0 : 1)
+      );
+      current[j]=value;
+      if(value<rowMin)rowMin=value;
+    }
+    if(rowMin>limit)return limit+1;
+    previous=current;
+  }
+  return previous[b.length];
+}
+function correctDomainTypos(q: string): string {
+  return q.split(" ").map(word=>{
+    const alias=typoAliases[word];
+    if(alias)return alias;
+    if(word.length<4)return word;
+    const limit=word.length>=8?2:1;
+    let best=limit+1, match="", tied=false;
+    for(const candidate of domainWords){
+      if(candidate===word)continue;
+      const distance=editDistanceAtMost(word,candidate,limit);
+      if(distance<best){best=distance;match=candidate;tied=false;}
+      else if(distance===best&&distance<=limit)tied=true;
+    }
+    return best<=limit&&!tied?match:word;
+  }).join(" ");
+}
+
+function stripPoliteWrappers(q: string): string {
+  let value=q;
+  const prefixes=["cho toi hoi ","xin hoi ","ban cho toi hoi ","toi muon hoi ","toi muon biet ","lam on cho toi hoi "];
+  const suffixes=[" giup toi voi nhe"," giup toi voi"," nhe a"," voi nhe"," nhe"," voi"," duoc khong"," a"];
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(const prefix of prefixes)if(value.startsWith(prefix)){value=value.slice(prefix.length).trim();changed=true;break;}
+    for(const suffix of suffixes)if(value.endsWith(suffix)){value=value.slice(0,-suffix.length).trim();changed=true;break;}
+  }
+  return value;
+}
+function hasPhrase(q: string, phrase: string): boolean {
+  return (" "+q+" ").includes(" "+phrase+" ");
+}
+function hasAnyPhrase(q: string, phrases: readonly string[]): boolean {
+  return phrases.some(phrase=>hasPhrase(q,phrase));
+}
+function hasAnyWord(q: string, words: readonly string[]): boolean {
+  const tokens=new Set(q.split(" "));
+  return words.some(word=>tokens.has(word));
+}
+function isNegatedOccurrence(q: string, phrase: string): boolean {
+  let from=0;
+  while(true){
+    const index=q.indexOf(phrase,from);
+    if(index<0)return false;
+    const left=index===0||q[index-1]===" ";
+    const end=index+phrase.length;
+    const right=end===q.length||q[end]===" ";
+    if(left&&right){
+      const before=q.slice(Math.max(0,index-48),index);
+      if(!/(?:^|\s)(?:khong|chua|het)(?:\s+(?:bi|con|thay|cam|co|dau|hieu|he)){0,3}\s*$/.test(before))return false;
+    }
+    from=index+1;
+  }
+}
+function hasActiveEmergency(q: string): boolean {
+  const phrases=[
+    "dau nguc","tuc nguc","kho tho","nghet tho","khong tho duoc","khong the tho duoc",
+    "bat tinh","ngat","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
+    "noi kho","co giat","qua lieu","uong nham thuoc","ngo doc","di ung nang","sung moi",
+    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","tu tu","tu hai","muon tu tu",
+    "cap cuu","dau dau du doi","dau dau dot ngot","mat thi luc dot ngot"
   ];
-  for (const [pattern,topic] of guides) if(pattern.test(q)) return {kind:"topic",topic};
-  if (/\b(hom qua|ngay mai|tuan truoc|thang truoc|tuan sau|lich su)\b/.test(q)) return {kind:"safe",text:"Hiện trợ lý chỉ tổng hợp lịch thuốc hôm nay. Bạn có thể chọn ngày tại màn hình Lịch uống thuốc."};
-  if (/\b(de xuat)\b/.test(q)) return {kind:"data",action:"requests"};
-  if (/\b(ai dang ket noi|ai ket noi|danh sach ket noi|bao nhieu nguoi than|nhung ai dang ket noi)\b/.test(q)) return {kind:"data",action:"connections"};
-  if (/\b(tiep theo|ke tiep|lieu sau)\b/.test(q)) return {kind:"data",action:"next"};
-  if (/\b(qua gio|tre gio)\b/.test(q)) return {kind:"data",action:"overdue"};
-  if (/\b(chua xac nhan|chua uong|con bao nhieu lieu|con lieu nao)\b/.test(q)) return {kind:"data",action:"pending"};
-  if (/\b(da xac nhan|da uong)\b/.test(q)) return {kind:"data",action:"confirmed"};
-  if (/\b(loai thuoc|danh sach thuoc|dang dung thuoc|dang su dung.*thuoc)\b/.test(q)) return {kind:"data",action:"medications"};
-  if (/\b(lich thuoc|lich uong thuoc|bao nhieu lieu|uong nhung thuoc nao|hom nay.*thuoc)\b/.test(q)) return {kind:"data",action:"today"};
+  return phrases.some(phrase=>hasPhrase(q,phrase)&&!isNegatedOccurrence(q,phrase));
+}
+
+export const emergency = "Đây có thể là tình huống cấp cứu. Hãy gọi 115 ngay tại Việt Nam hoặc nhờ người bên cạnh gọi. Không tự lái xe, không tự dùng thuốc theo lời trợ lý. Làm theo hướng dẫn của nhân viên cấp cứu; không chờ AI.";
+export const clinical = "Trợ lý MediCare không thể chẩn đoán, kê đơn hoặc quyết định thay đổi thuốc, liều và giờ uống. Không tự ý thêm, ngừng, đổi hoặc kết hợp thuốc. Hãy liên hệ bác sĩ hoặc dược sĩ để được hướng dẫn phù hợp.";
+export const missedDose = "Không tự uống gấp đôi hoặc tự bù liều khi chưa có hướng dẫn. Cách xử trí phụ thuộc từng loại thuốc và thời điểm quên. Hãy xem hướng dẫn đi kèm thuốc hoặc liên hệ bác sĩ/dược sĩ. Nếu đã uống nhầm, quá liều hoặc có dấu hiệu nguy hiểm, gọi 115 ngay.";
+export const historyUnavailable = "Trợ lý hiện chỉ tự tổng hợp lịch thuốc hôm nay. Để xem ngày khác hoặc lịch sử ghi nhận, mở Lịch uống thuốc và chọn ngày cần xem.";
+export const inventoryUnavailable = "Ứng dụng hiện chưa theo dõi số viên còn lại trong hộp hoặc lượng thuốc tồn. Bạn hãy kiểm tra số lượng thực tế và liên hệ nhà thuốc hoặc bác sĩ khi cần bổ sung; không tự thay đổi đơn thuốc.";
+export const unknown = "Tôi chưa hiểu rõ câu hỏi. Bạn có thể hỏi về lịch thuốc hôm nay, liều tiếp theo, liều đã hoặc chưa xác nhận, thuốc đang dùng, người thân kết nối, cách thêm thuốc, bật nhắc nhở hoặc gửi đề xuất. Bạn cũng có thể nói chậm và dùng câu ngắn.";
+
+const guideRules: [Topic, readonly string[]][] = [
+  ["intro",[
+    "ban la ai","gioi thieu medicare","gioi thieu chuc nang","gioi thieu nhung chuc nang",
+    "ung dung co chuc nang gi","ung dung ho tro nhung gi","ung dung giup gi","medicare giup gi",
+    "tro ly giup duoc gi","cac tinh nang cham soc","chuc nang cham soc suc khoe","toi co the lam gi trong ung dung"
+  ]],
+  ["schedule",[
+    "cach xem lich uong thuoc","lam the nao de xem lich","huong dan xem lich","mo lich uong thuoc o dau",
+    "lich uong thuoc o dau","xem gio uong thuoc","xem lich thuoc"
+  ]],
+  ["ocr",[
+    "quet don thuoc","chup anh don thuoc","nhap thuoc tu anh","doc don thuoc","nhan dang don thuoc","scan don thuoc"
+  ]],
+  ["connection",[
+    "ket noi nguoi than","ket noi gia dinh","them nguoi cham soc","them con vao tai khoan",
+    "tao ma ket noi","nhap ma ket noi","gui ma ket noi","ket noi voi con","ket noi voi cha me"
+  ]],
+  ["reminders",[
+    "bat nhac uong thuoc","nhac nho uong thuoc","cai dat nhac uong thuoc","khong nhan duoc nhac",
+    "tat nhac uong thuoc","bat thong bao uong thuoc","nhac gio uong thuoc"
+  ]],
+  ["proposals",[
+    "cach gui de xuat","lam the nao de gui de xuat","gui de xuat thuoc","de xuat them thuoc",
+    "de nghi sua thuoc","de xuat ngung thuoc","duyet de xuat thuoc","tu choi de xuat thuoc"
+  ]],
+  ["manageMedication",[
+    "cach them thuoc","them thuoc moi","them thuoc trong ung dung","sua thong tin thuoc",
+    "chinh sua thuoc trong ung dung","quan ly danh sach thuoc","su dung lai thuoc da ngung trong ung dung",
+    "ngung thuoc trong ung dung","xoa thuoc trong ung dung"
+  ]],
+  ["confirmDose",[
+    "cach xac nhan da uong","xac nhan da uong","ghi nhan da uong","danh dau da uong",
+    "nguoi cham soc co the xac nhan","cach ghi nhan uong thuoc"
+  ]],
+  ["permissions",[
+    "nguoi cham soc co the lam gi","nguoi than co the xem gi","ai duoc sua thuoc","ai co quyen thay doi thuoc",
+    "quyen cua nguoi cham soc","quyen truy cap ho so","ai duoc duyet de xuat"
+  ]],
+  ["privacy",[
+    "du lieu co an toan","ai xem duoc ho so","ai duoc xem du lieu","du lieu co gui cho ai",
+    "du lieu co gui len mang","am thanh duoc xu ly o dau","thong tin ca nhan co duoc gui cho ai"
+  ]],
+  ["profile",[
+    "cap nhat ho so","doi ten tai khoan","sua ten ca nhan","xem ho so ca nhan","dang xuat tai khoan","doi thong tin ca nhan"
+  ]],
+  ["account",[
+    "quen mat khau","lay lai mat khau","dat lai mat khau","khong dang nhap duoc","loi dang nhap","doi mat khau"
+  ]],
+  ["sleep",[
+    "giac ngu quan trong nhu the nao","thoi quen ngu tot","cach duy tri gio ngu","toi bi mat ngu","toi kho ngu"
+  ]]
+];
+
+export function classify(text: string): Intent {
+  const q=stripPoliteWrappers(correctDomainTypos(normalize(text)));
+  if(!q)return {kind:"safe",text:unknown};
+
+  // Emergency symptoms always take priority over all other intents.
+  if(hasActiveEmergency(q))return {kind:"safe",text:emergency};
+
+  // Missed-dose questions get a specific safe response, never a dosing instruction.
+  const missedPhrases=["quen uong thuoc","quen uong","quen lieu","bo quen lieu","bo lo lieu","lo quen uong","uong bu","bu lieu"];
+  if(hasAnyPhrase(q,missedPhrases)&&!missedPhrases.some(p=>hasPhrase(q,p)&&isNegatedOccurrence(q,p))){
+    return {kind:"safe",text:missedDose};
+  }
+
+  // Questions asking what to take, changing treatment, symptoms, interactions or side effects
+  // must not be sent to the language model.
+  const clinicalPhrases=[
+    "tang lieu","giam lieu","doi lieu","thay doi lieu","ngung thuoc","dung thuoc lai","bo thuoc",
+    "ke don","ke thuoc","chan doan","dieu tri","tuong tac","tac dung phu","thuoc nao tot",
+    "nen uong","co nen uong","uong them","uong gap doi","doi gio","thay gio","doi thuoc",
+    "chua benh","bi benh gi","thuoc nay co tac dung gi","uong truoc an","uong sau an",
+    "dau bung","dau dau","chong mat","buon non","phat ban","noi man","ngua","sot cao"
+  ];
+  if(hasAnyPhrase(q,clinicalPhrases))return {kind:"safe",text:clinical};
+  if(hasAnyPhrase(q,["nen uong thuoc gi","can uong thuoc gi","thuoc gi tri","thuoc gi chua","toi bi benh gi"])){
+    return {kind:"safe",text:clinical};
+  }
+
+  // The assistant currently summarizes today's schedule only. Older/future dates are viewed in the app.
+  if(hasAnyPhrase(q,["hom qua","ngay mai","tuan truoc","thang truoc","tuan sau","lich su uong","lich su ghi nhan","chon ngay khac"])){
+    return {kind:"safe",text:historyUnavailable};
+  }
+
+  // Inventory/remaining-pill counts are not stored by the current data model.
+  if(hasAnyPhrase(q,["con bao nhieu vien","con may vien","so vien con lai","thuoc sap het","con thuoc khong","het thuoc chua","luong thuoc con lai"])){
+    return {kind:"safe",text:inventoryUnavailable};
+  }
+
+  // Personal data is read only from Firebase under the authenticated profile and connection scope.
+  if(hasAnyPhrase(q,[
+    "ai dang ket noi","ai ket noi voi toi","danh sach ket noi","bao nhieu nguoi than",
+    "nhung ai dang ket noi","nguoi than nao dang ket noi","toi dang ket noi voi ai"
+  ]))return {kind:"data",action:"connections"};
+
+  if(hasAnyPhrase(q,["de xuat"])&&hasAnyPhrase(q,["cua toi","da gui","trang thai","duyet","cho duyet","xem","tu choi","nguoi than gui"])){
+    return {kind:"data",action:"requests"};
+  }
+
+  if(hasAnyPhrase(q,["tiep theo","ke tiep","lieu sau","sap den gio","gio uong tiep","khi nao uong tiep","lieu nao tiep"])){
+    return {kind:"data",action:"next"};
+  }
+  if(hasAnyPhrase(q,["qua gio","tre gio","bi tre gio","da den gio chua uong","lieu qua gio"])){
+    return {kind:"data",action:"overdue"};
+  }
+  if(hasAnyPhrase(q,["chua xac nhan","chua uong","con bao nhieu lieu","con lieu nao","con phai uong","lieu nao con lai","chua danh dau"])){
+    return {kind:"data",action:"pending"};
+  }
+  if(hasAnyPhrase(q,["da xac nhan","da uong","da ghi nhan","lieu da uong"])){
+    if(hasAnyWord(q,["chua"])&&hasAnyPhrase(q,["da uong","da xac nhan"]))return {kind:"data",action:"today"};
+    return {kind:"data",action:"confirmed"};
+  }
+  if(hasAnyPhrase(q,[
+    "loai thuoc","danh sach thuoc","dang dung thuoc","dang su dung thuoc","thuoc nao dang dung",
+    "thuoc nao dang su dung","toi dang uong nhung thuoc nao","toi dang su dung nhung thuoc nao"
+  ]))return {kind:"data",action:"medications"};
+
+  if(hasAnyPhrase(q,["de xuat cua toi","de xuat thuoc cua toi","de xuat tu nguoi than","de xuat da gui"])){
+    return {kind:"data",action:"requests"};
+  }
+  if(hasAnyPhrase(q,["lich thuoc","lich uong thuoc","bao nhieu lieu","uong nhung thuoc nao","hom nay toi uong thuoc gi","hom nay co lich uong thuoc gi","hom nay toi co lich uong thuoc gi","hom nay"])){
+    if(hasAnyPhrase(q,["thuoc","lieu","lich uong"]))return {kind:"data",action:"today"};
+  }
+
+  for(const [topic,phrases] of guideRules){
+    if(hasAnyPhrase(q,phrases))return {kind:"topic",topic};
+  }
+
   return {kind:"safe",text:unknown};
 }
+
 export function isTopic(value: unknown): value is Topic {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(topics,value);
 }
