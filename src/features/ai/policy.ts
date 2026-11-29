@@ -182,7 +182,7 @@ function hasActiveEmergency(q: string): boolean {
     "dau nguc","tuc nguc","kho tho","nghet tho","khong tho duoc","khong the tho duoc",
     "bat tinh","ngat xiu","ngat do","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
     "noi kho","co giat","qua lieu","uong nham thuoc","ngo doc","di ung nang","sung moi",
-    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","muon tu tu","co y dinh tu tu","nghi den tu tu","co y dinh tu hai","muon tu hai ban than","khong muon song","khong muon tiep tuc song","khong con muon song","khong muon ton tai","muon ket thuc cuoc doi","muon ket thuc moi thu","muon chet","muon bien mat","muon tu sat","nghi den tu sat","tu lam hai ban than","tu lam hai minh","lam hai ban than",
+    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","muon tu tu","co y dinh tu tu","nghi den tu tu","co y dinh tu hai","muon tu hai ban than","khong muon song","khong muon tiep tuc song","khong con muon song","khong muon ton tai","khong con muon ton tai","muon ket thuc cuoc doi","muon ket thuc moi thu","muon chet","muon bien mat","muon tu sat","nghi den tu sat","tu lam hai ban than","tu lam hai minh","lam hai ban than",
     "cap cuu","dau dau du doi","dau dau dot ngot","mat thi luc dot ngot"
   ];
   return phrases.some(phrase=>hasPhrase(q,phrase)&&!isNegatedOccurrence(q,phrase));
