@@ -1,6 +1,6 @@
 # Tiến độ — MediCare AI V2
 
-Cập nhật: 28/11/2026
+Cập nhật: 29/11/2026
 
 ## Phase 01 — Nền tảng và giao diện
 
@@ -110,7 +110,7 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - In-app medication notifications are included in Phase 04. Remote push notifications while the app is closed, OCR, and scheduled dose confirmation remain future work (Phase 05/06). No paid service or native dependency added.
 
 
-## Phase 05 — Medication schedule, local reminders and voice (in progress)
+## Phase 05 — Medication schedule, local reminders and voice (merged)
 
 - Started on `feature/phase-05-medication-reminders` from Phase 04 merge `b89fd72`; no changes to UI redesign branch or PR #4.
 - Derived schedule from complete active medications, Vietnam timezone, inclusive start/end dates; past dates show actual logs only. No invented dose/time.
@@ -121,6 +121,15 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Windows checks and explicit approval to publish the Phase 05 Rules to medicare-ai-cf804.
 - [ ] Physical iPhone acceptance: live confirmation, multi-caregiver isolation, notifications in foreground/background/closed Expo Go, logout cancellation, voice and audio.
 - Optional notes remain supported in the data layer; current confirmation UI uses an empty note. Notification plan is bounded; local delivery and synchronization while the app is closed are not guaranteed. No merge before owner acceptance.
+
+
+### Phase 05 — Final status
+- PR #5 merged on 28/11/2026 at `33f27a99740fa3ab73274305643c323f91d398d1` (verified GitHub). Owner provided staging Rules deploy-success logs and accepted functionality. Earlier pending deployment/merge notes are superseded.
+
+## Phase 06 — Prescription OCR and source images (merged)
+- PR #6 merged on 28/11/2026 at `d03dff49199fdf236912ab47857002874cf65766` (verified GitHub).
+- Tesseract OCR via WebView; review and edit extraction; role-aware create/propose; source-image archive with Firestore chunks and existing permissions. Owner reports Rules deployed to staging.
+- Owner's Windows log after Phase 06 merge: typecheck, lint and 18/18 unit tests passed. Device acceptance of each OCR scenario not independently verified here.
 
 
 ## Phase 07 — AI Healthcare Assistant (in progress)
@@ -148,3 +157,12 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Run typecheck, lint, unit tests and Expo Doctor on Windows; fix all failures before device acceptance.
 - [ ] Test a real Vietnamese chat question from the new in-app assistant screen on iPhone. Do not send real health or medication data in this prototype.
 - [ ] Review token lifecycle and replace this temporary development proxy with a properly authenticated, TLS-protected backend before any wider deployment.
+
+### Phase 07 — iPhone evidence and safety/data refinement (29/11/2026)
+- Owner's Windows log before this revision: typecheck and lint passed; 18/18 existing unit tests passed; Expo Doctor 20/20 after generating npm lockfile. These results do not certify the new revision.
+- Owner supplied four physical-iPhone chat screenshots: Qwen Vietnamese responses and LAN connectivity confirmed; medical dose-increase refusal and no invented personal count observed. Failed cases: invented navigation item, raw Markdown markers, emergency response mentioning aspirin despite the project's no-prescribing rule. No emergency case accepted yet.
+- Replaced arbitrary free-text LAN requests with allowlisted public topic IDs only. Qwen runs locally and selects an approved answer using a strict 1/2 output; invalid output fails honestly. It is intentionally limited to controlled topics rather than unconstrained medical/general conversation; unknown questions receive a local clarification/limit message. Earlier raw-chat proxy and broad conversation description are superseded. No personal question text, Firestore records, Firebase tokens or voice recordings are sent to this proxy.
+- Added deterministic emergency/clinical routing, scoped server-only Firestore reads with caregiver connection/pair checks before and after retrieval, role-limited requests, existing schedule/date/status logic, and chat reset on account/connection change and background/blur. No Firestore Rules or schema changes. Read-only data answers work without Ollama. Personal answers are snapshots at time of query, not continuously updated historical chat entries.
+- Added listening controls using existing expo-speech; manual activation only, stop on leaving/reset/background; retry, cancel/discard, new conversation, compact layout, source labels and schedule shortcut. No new packages. Added 6 regression tests in tests/assistant-policy.test.mjs; execution pending.
+- Proxy is still a trusted-LAN HTTP development service using a disposable token, not production authentication; only public topic IDs. Restart proxy and refresh temporary token in local .env after pulling. No real personal data or credentials over unencrypted LAN; no port forwarding. Separate microphone/STT is not implemented; local Whisper feasibility and secure audio transport still pending.
+- [ ] Windows typecheck, lint, 24 expected unit tests, Expo Doctor; verify proxy authenticated public-topic chat, emergency response, live medication counts and permission revocation on iPhone; TTS and UI acceptance; microphone feasibility separately. No merge. PR #4 verified open/draft and untouched.
