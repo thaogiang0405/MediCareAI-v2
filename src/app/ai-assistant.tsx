@@ -89,7 +89,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(alive.current){setRecording(false);setTranscribing(false);}
   },[recorder]);
   async function startRecording(forCall=false){
-    if(busy||transcribing||recordingRef.current||(forCall&&!callActiveRef.current))return;
+    if(lock.current||transcribing||recordingRef.current||(forCall&&!callActiveRef.current))return;
     const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
