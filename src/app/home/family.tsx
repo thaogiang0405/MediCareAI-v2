@@ -6,6 +6,7 @@ import { colors } from "@/theme";
 import FamilyConnectionPanel from "@/features/connection/FamilyConnectionPanel";
 import MedicationPanel from "@/features/medication/MedicationPanel";
 import ScheduleHomeCard from "@/features/medication/ScheduleHomeCard";
+import AssistantHomeCard from "@/features/ai/AssistantHomeCard";
 
 const features = [
   {
@@ -53,6 +54,8 @@ export default function FamilyHomeScreen() {
         </View>
 
         <ScheduleHomeCard />
+
+        <AssistantHomeCard />
 
         <FamilyConnectionPanel />
 
