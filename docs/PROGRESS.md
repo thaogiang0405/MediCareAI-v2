@@ -121,3 +121,19 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Windows checks and explicit approval to publish the Phase 05 Rules to medicare-ai-cf804.
 - [ ] Physical iPhone acceptance: live confirmation, multi-caregiver isolation, notifications in foreground/background/closed Expo Go, logout cancellation, voice and audio.
 - Optional notes remain supported in the data layer; current confirmation UI uses an empty note. Notification plan is bounded; local delivery and synchronization while the app is closed are not guaranteed. No merge before owner acceptance.
+
+
+## Phase 07 — AI Healthcare Assistant (in progress)
+
+- Created `feature/phase-07-ai-assistant` from the Phase 06 merge commit; main and the caregiver UI branch remain unchanged.
+- Owner installed Ollama on Windows and downloaded `qwen3:4b-instruct`. The model answered a synthetic Vietnamese app-navigation question through the local Ollama API.
+- Owner-reported smoke test: first response 8.88 s including 8.10 s model load; second response 0.52 s; 17 generated tokens in each response. These are single synthetic measurements, not a sustained benchmark or medical-quality validation.
+- Owner-reported hardware: Intel Core i7-13620H, 15.71 GB RAM, NVIDIA RTX 3050 Laptop GPU with 4 GB VRAM. `ollama ps` reported 28% CPU / 72% GPU allocation, 3.2 GB model footprint and 2048 context; `nvidia-smi` showed 2315 MiB GPU memory in use at capture time.
+- Owner-reported Wi-Fi IPv4: `192.168.1.15/24`. This is the laptop's current private LAN address and may change when reconnecting to Wi-Fi.
+- Added `scripts/phase07-ollama-smoke.mjs` for synthetic local model checks and `scripts/phase07-ollama-proxy.mjs` for a narrow authenticated private-LAN chat endpoint. Added `npm run ai:proxy`.
+- The proxy binds to the Windows host, accepts private IPv4 clients only, uses an ephemeral bearer token printed at startup, limits request size/history, fixes the model and Ollama destination, and does not log chat content. It does not expose Ollama port 11434 directly.
+- The proxy currently uses a generic safety system prompt and synthetic conversations only. It is not connected to Firebase, medication records, reminders, or health measurements. Do not send personal health information during this connectivity test.
+- [ ] Owner to pull this branch on Windows, syntax-check and start the proxy, then verify `/health` from iPhone Safari on the same trusted Wi-Fi.
+- [ ] Verify authenticated chat request from the iPhone, then design the in-app chat UI and session handling.
+- [ ] Review Firebase authorization and data-minimization before any future retrieval of personal medication data. The model must never write medication records or independently decide doses.
+- [ ] Test iPhone/Expo Go, failure states, local-network permissions and privacy controls. No Phase 07 PR or merge yet.
