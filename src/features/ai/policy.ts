@@ -118,7 +118,7 @@ function correctDomainTypos(q: string): string {
   return q.split(" ").map(word=>{
     const alias=typoAliases[word];
     if(alias)return alias;
-    if(word.length<4)return word;
+    if(word.length<4||domainWords.has(word))return word;
     const limit=word.length>=8?2:1;
     let best=limit+1, match="", tied=false;
     for(const candidate of domainWords){
@@ -249,7 +249,7 @@ export function classify(text: string): Intent {
   if(hasActiveEmergency(q))return {kind:"safe",text:emergency};
 
   // Missed-dose questions get a specific safe response, never a dosing instruction.
-  const missedPhrases=["quen uong thuoc","quen uong","quen lieu","bo quen lieu","bo lo lieu","lo quen uong","uong bu","bu lieu"];
+  const missedPhrases=["quen uong thuoc","quen uong","quen lieu","quen mot lieu","quen mot lieu thuoc","lo quen lieu","lo quen mot lieu","bo quen lieu","bo lo lieu","lo quen uong","uong bu","bu lieu"];
   if(hasAnyPhrase(q,missedPhrases)&&!missedPhrases.some(p=>hasPhrase(q,p)&&isNegatedOccurrence(q,p))){
     return {kind:"safe",text:missedDose};
   }
