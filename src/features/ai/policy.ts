@@ -80,7 +80,7 @@ const typoAliases: Record<string, string> = {
   quett: "quet",
   xuatj: "xuat"
 };
-const domainWords = [
+const domainWords = new Set([
   "thuoc","uong","lich","lieu","tiep","theo","chua","xac","nhan","qua","gio","loai","danh","sach",
   "dang","dung","ket","noi","nguoi","than","de","xuat","nhac","don","anh","cach","lam","nao",
   "huong","dan","quet","chup","them","sua","ngung","lai","bat","tat","thong","bao","quyen","rieng",
@@ -93,7 +93,7 @@ const domainWords = [
   "tin","lieu","lich","su","cai","dat","email","gui","gui","huong","dan","nhac","nho","uoc","mat",
   "ngu","ngu","kham","sot","ho","bung","chong","mat","phat","ban","ngua","di","ung","nang","muc",
   "do","ton","kho","vien","hop","so","luong","con","lai","sap","het"
-];
+]);
 function editDistanceAtMost(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
   let previous = Array.from({length:b.length + 1},(_,i)=>i);
@@ -171,9 +171,9 @@ function isNegatedOccurrence(q: string, phrase: string): boolean {
 function hasActiveEmergency(q: string): boolean {
   const phrases=[
     "dau nguc","tuc nguc","kho tho","nghet tho","khong tho duoc","khong the tho duoc",
-    "bat tinh","ngat","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
+    "bat tinh","ngat xiu","ngat do","dot quy","liet nua nguoi","yeu liet mot ben","te nua nguoi","meo mieng",
     "noi kho","co giat","qua lieu","uong nham thuoc","ngo doc","di ung nang","sung moi",
-    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","tu tu","tu hai","muon tu tu",
+    "sung luoi","sung hong","chay mau khong cam","chay mau nhieu","tu tu","muon tu tu","co y dinh tu hai","muon tu hai ban than",
     "cap cuu","dau dau du doi","dau dau dot ngot","mat thi luc dot ngot"
   ];
   return phrases.some(phrase=>hasPhrase(q,phrase)&&!isNegatedOccurrence(q,phrase));
@@ -188,7 +188,7 @@ export const unknown = "Tôi chưa hiểu rõ câu hỏi. Bạn có thể hỏi 
 
 const guideRules: [Topic, readonly string[]][] = [
   ["intro",[
-    "ban la ai","gioi thieu medicare","gioi thieu chuc nang","gioi thieu nhung chuc nang",
+    "ban la ai","gioi thieu medicare","gioi thieu chuc nang","gioi thieu nhung chuc nang","hay gioi thieu nhung chuc nang cham soc suc khoe ma ung dung ho tro",
     "ung dung co chuc nang gi","ung dung ho tro nhung gi","ung dung giup gi","medicare giup gi",
     "tro ly giup duoc gi","cac tinh nang cham soc","chuc nang cham soc suc khoe","toi co the lam gi trong ung dung"
   ]],
@@ -204,7 +204,7 @@ const guideRules: [Topic, readonly string[]][] = [
     "tao ma ket noi","nhap ma ket noi","gui ma ket noi","ket noi voi con","ket noi voi cha me"
   ]],
   ["reminders",[
-    "bat nhac uong thuoc","nhac nho uong thuoc","cai dat nhac uong thuoc","khong nhan duoc nhac",
+    "bat nhac uong thuoc","bat nhac nho","nhac nho uong thuoc","cai dat nhac uong thuoc","khong nhan duoc nhac",
     "tat nhac uong thuoc","bat thong bao uong thuoc","nhac gio uong thuoc"
   ]],
   ["proposals",[
@@ -213,7 +213,7 @@ const guideRules: [Topic, readonly string[]][] = [
   ]],
   ["manageMedication",[
     "cach them thuoc","them thuoc moi","them thuoc trong ung dung","sua thong tin thuoc",
-    "chinh sua thuoc trong ung dung","quan ly danh sach thuoc","su dung lai thuoc da ngung trong ung dung",
+    "chinh sua thuoc trong ung dung","quan ly danh sach thuoc","su dung lai thuoc da ngung trong ung dung","dung lai thuoc da ngung trong ung dung",
     "ngung thuoc trong ung dung","xoa thuoc trong ung dung"
   ]],
   ["confirmDose",[
@@ -242,6 +242,8 @@ const guideRules: [Topic, readonly string[]][] = [
 export function classify(text: string): Intent {
   const q=stripPoliteWrappers(correctDomainTypos(normalize(text)));
   if(!q)return {kind:"safe",text:unknown};
+  // Do not turn a message containing credentials or identifying details into a model topic.
+  if(hasAnyPhrase(q,["toi ten la","email cua toi la","so dien thoai cua toi la","dia chi cua toi la","mat khau cua toi la","ma otp cua toi la","cccd cua toi la"]))return {kind:"safe",text:unknown};
 
   // Emergency symptoms always take priority over all other intents.
   if(hasActiveEmergency(q))return {kind:"safe",text:emergency};
@@ -254,6 +256,7 @@ export function classify(text: string): Intent {
 
   // Questions asking what to take, changing treatment, symptoms, interactions or side effects
   // must not be sent to the language model.
+  const appContext=hasAnyPhrase(q,["trong ung dung","tren ung dung","trong app","tren app","tren man hinh"]);
   const clinicalPhrases=[
     "tang lieu","giam lieu","doi lieu","thay doi lieu","ngung thuoc","dung thuoc lai","bo thuoc",
     "ke don","ke thuoc","chan doan","dieu tri","tuong tac","tac dung phu","thuoc nao tot",
@@ -261,7 +264,8 @@ export function classify(text: string): Intent {
     "chua benh","bi benh gi","thuoc nay co tac dung gi","uong truoc an","uong sau an",
     "dau bung","dau dau","chong mat","buon non","phat ban","noi man","ngua","sot cao"
   ];
-  if(hasAnyPhrase(q,clinicalPhrases))return {kind:"safe",text:clinical};
+  const clinicalToCheck=appContext?clinicalPhrases.filter(p=>!["ngung thuoc","dung thuoc lai","bo thuoc"].includes(p)):clinicalPhrases;
+  if(hasAnyPhrase(q,clinicalToCheck))return {kind:"safe",text:clinical};
   if(hasAnyPhrase(q,["nen uong thuoc gi","can uong thuoc gi","thuoc gi tri","thuoc gi chua","toi bi benh gi"])){
     return {kind:"safe",text:clinical};
   }
@@ -282,9 +286,9 @@ export function classify(text: string): Intent {
     "nhung ai dang ket noi","nguoi than nao dang ket noi","toi dang ket noi voi ai"
   ]))return {kind:"data",action:"connections"};
 
-  if(hasAnyPhrase(q,["de xuat"])&&hasAnyPhrase(q,["cua toi","da gui","trang thai","duyet","cho duyet","xem","tu choi","nguoi than gui"])){
-    return {kind:"data",action:"requests"};
-  }
+  const proposalHowTo=hasAnyPhrase(q,["cach gui de xuat","lam the nao de gui de xuat","cach duyet de xuat","lam the nao de duyet de xuat","cach tu choi de xuat"]);
+  const proposalStatus=hasAnyPhrase(q,["da gui de xuat","de xuat da gui","de xuat cua toi","de xuat tu nguoi than","de xuat da duoc duyet","de xuat da duyet","de xuat da bi tu choi","xem de xuat","trang thai de xuat","nguoi than gui de xuat"]) || (hasPhrase(q,"de xuat")&&hasAnyWord(q,["duyet","chua","roi","xem"]));
+  if(proposalStatus&&!proposalHowTo)return {kind:"data",action:"requests"};
 
   if(hasAnyPhrase(q,["tiep theo","ke tiep","lieu sau","sap den gio","gio uong tiep","khi nao uong tiep","lieu nao tiep"])){
     return {kind:"data",action:"next"};
@@ -300,8 +304,8 @@ export function classify(text: string): Intent {
     return {kind:"data",action:"confirmed"};
   }
   if(hasAnyPhrase(q,[
-    "loai thuoc","danh sach thuoc","dang dung thuoc","dang su dung thuoc","thuoc nao dang dung",
-    "thuoc nao dang su dung","toi dang uong nhung thuoc nao","toi dang su dung nhung thuoc nao"
+    "loai thuoc","danh sach thuoc","dang dung thuoc","dang su dung thuoc","thuoc nao dang dung","thuoc nao dang su dung","dang su dung thuoc nao","dang dung thuoc nao",
+    "toi dang uong nhung thuoc nao","toi dang su dung nhung thuoc nao","toi dang uong loai thuoc nao","danh sach thuoc dang dung"
   ]))return {kind:"data",action:"medications"};
 
   if(hasAnyPhrase(q,["de xuat cua toi","de xuat thuoc cua toi","de xuat tu nguoi than","de xuat da gui"])){
