@@ -276,7 +276,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         if(!alive.current||ticket!==speechVersion.current)return;
         const voice=voices.find(v=>v.language.toLowerCase().startsWith("vi"));
         if(!voice){setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");finish();return;}
-        const chunks=text.match(/[\\s\\S]{1,1000}/g)??[];
+        const chunks=text.match(/[\s\S]{1,1000}/g)??[];
         const next=(i:number)=>{
           if(!alive.current||ticket!==speechVersion.current)return;
           if(i>=chunks.length){finish();return;}
