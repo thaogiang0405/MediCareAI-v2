@@ -17,8 +17,8 @@
     "test:prescriptions": "npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project demo-medicare-ai --only firestore \"node --test tests/prescription-chunks.integration.mjs\"",
     "ai:proxy": "node scripts/phase07-ollama-proxy.mjs",
     "voice:cert": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/voice/setup-certificate.ps1",
-    "voice:setup": "py -3.11 -m venv scripts/voice/.venv && scripts/voice/.venv/Scripts/python.exe -m pip install --upgrade pip && scripts/voice/.venv/Scripts/python.exe -m pip install -r scripts/voice/requirements.txt",
-    "voice:server": "scripts/voice/.venv/Scripts/python.exe scripts/voice/voice_server.py"
+    "voice:setup": "py -3.11 -m venv scripts\\voice\\.venv && .\\scripts\\voice\\.venv\\Scripts\\python.exe -m pip install --upgrade pip && .\\scripts\\voice\\.venv\\Scripts\\python.exe -m pip install -r scripts\\voice\\requirements.txt",
+    "voice:server": ".\\scripts\\voice\\.venv\\Scripts\\python.exe scripts\\voice\\voice_server.py"
   },
   "dependencies": {
     "expo": "~58.1.0",
