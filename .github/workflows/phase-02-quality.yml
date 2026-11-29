@@ -7,6 +7,7 @@ on:
       - feature/phase-03-family-connection
       - feature/phase-04-medication-management
       - feature/phase-05-medication-reminders
+      - feature/phase-07-ai-assistant
   pull_request:
     branches:
       - main
