@@ -79,6 +79,8 @@ def find_certificate_pair() -> tuple[Path, Path, str]:
     )
 
 
+CERTIFICATE, PRIVATE_KEY, CERTIFICATE_IP = find_certificate_pair()
+
 print(f"Loading Whisper '{MODEL_NAME}' on CPU (int8), {CPU_THREADS} threads...")
 MODEL_CACHE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MediCareAI" / "whisper-models"
 MODEL_CACHE.mkdir(parents=True, exist_ok=True)
@@ -232,15 +234,14 @@ class VoiceHandler(BaseHTTPRequestHandler):
 def main() -> None:
     if not 1024 <= PORT <= 65535:
         raise SystemExit("MEDICARE_VOICE_PORT khong hop le.")
-    cert, key, ip = find_certificate_pair()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(certfile=str(cert), keyfile=str(key))
+    context.load_cert_chain(certfile=str(CERTIFICATE), keyfile=str(PRIVATE_KEY))
     server = ThreadingHTTPServer(("0.0.0.0", PORT), VoiceHandler)
     server.daemon_threads = True
     server.socket = context.wrap_socket(server.socket, server_side=True)
     print("MediCare local Whisper HTTPS server")
-    print(f"Health: https://{ip}:{PORT}/health")
+    print(f"Health: https://{CERTIFICATE_IP}:{PORT}/health")
     print(f"Model: {MODEL_NAME} · Vietnamese · CPU int8")
     print("Temporary token (put only in local .env; it changes on restart):")
     print(TOKEN)
