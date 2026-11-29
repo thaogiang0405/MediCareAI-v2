@@ -64,7 +64,7 @@ export const topics = {
 
 export type Topic = keyof typeof topics;
 export type DataIntent = "today" | "next" | "pending" | "confirmed" | "overdue" | "medications" | "requests" | "connections";
-export type Intent = { kind: "safe"; text: string } | { kind: "data"; action: DataIntent } | { kind: "topic"; topic: Topic };
+export type Intent = { kind: "safe"; text: string } | { kind: "data"; action: DataIntent } | { kind: "topic"; topic: Topic } | { kind: "conversation" };
 
 export function normalize(text: string) {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
@@ -254,11 +254,33 @@ const guideRules: [Topic, readonly string[]][] = [
   ]]
 ];
 
+function containsPrivateDetails(raw: string, normalized: string): boolean {
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(raw)) return true;
+  if ((raw.match(/\\d/g) ?? []).length >= 7) return true;
+  if (/\\b\\d{1,3}\\s*tuoi\\b/.test(normalized)) return true;
+  return hasAnyPhrase(normalized, [
+    "toi ten la","ten cua toi la","email cua toi la","so dien thoai cua toi la",
+    "dia chi cua toi la","mat khau cua toi la","ma otp cua toi la",
+    "ma xac minh cua toi la","cccd cua toi la","can cuoc cua toi la"
+  ]);
+}
+
+const healthConversationBlocks = [
+  "suc khoe","bac si","duoc si","benh vien","di kham","trieu chung",
+  "chan doan","dieu tri","tac dung phu","tuong tac thuoc","huyet ap",
+  "duong huyet","tim mach","tieu duong","phat ban","chong mat","buon non",
+  "kho tho","met moi","mat ngu","kho ngu","dau bung","dau dau","dau nguc",
+  "dau lung","dau khop","dau rang","bi dau","cam thay dau","so mui",
+  "viem hong","viem phoi","ung thu","tram cam","roi loan","lo au",
+  "xet nghiem","phau thuat","don thuoc","toa thuoc","tiem vaccine",
+  "vac xin","an kieng","dinh duong","tang can","giam can","thuoc"
+] as const;
+
 export function classify(text: string): Intent {
   const q=stripPoliteWrappers(correctDomainTypos(normalize(text)));
   if(!q)return {kind:"safe",text:unknown};
-  // Do not turn a message containing credentials or identifying details into a model topic.
-  if(hasAnyPhrase(q,["toi ten la","email cua toi la","so dien thoai cua toi la","dia chi cua toi la","mat khau cua toi la","ma otp cua toi la","cccd cua toi la"]))return {kind:"safe",text:unknown};
+  // Do not forward credentials, contact details, identifiers or age/number strings to the local model.
+  if(containsPrivateDetails(text,q))return {kind:"safe",text:unknown};
 
   // Emergency symptoms always take priority over all other intents.
   if(hasActiveEmergency(q))return {kind:"safe",text:emergency};
@@ -350,7 +372,13 @@ export function classify(text: string): Intent {
     if(hasAnyPhrase(q,phrases))return {kind:"topic",topic};
   }
 
-  return {kind:"safe",text:unknown};
+  // Keep health, symptom and treatment conversations out of free-form generation.
+  if(hasAnyPhrase(q,healthConversationBlocks) || hasAnyWord(q,["thuoc","benh","lieu","sot","kham","tiem","xet","nghiem"])) {
+    return {kind:"safe",text:clinical};
+  }
+
+  // General social conversation is processed only by the development-only local Ollama proxy.
+  return {kind:"conversation"};
 }
 
 export function isTopic(value: unknown): value is Topic {
