@@ -1,4 +1,4 @@
-// The LAN model receives only approved public topic IDs. Personal data stays in the app.
+// The LAN model receives approved public topics or policy-approved everyday chat only. Personal and health data stay in the app.
 export const topics = {
   intro: [
     "MediCare hỗ trợ người cao tuổi và gia đình quản lý danh sách thuốc, xem lịch uống, ghi nhận liều đã uống, bật nhắc nhở trên thiết bị và kết nối người thân. Trợ lý hướng dẫn sử dụng ứng dụng, không chẩn đoán hay kê đơn.",
