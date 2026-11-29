@@ -291,13 +291,13 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   }
   const setup=getAssistantSetupError();
   return <>
-    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label="＋ Hội thoại mới" onPress={clear}/></View>
+    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":callActive?"Đang gọi MediCare":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label={callActive?"Đang gọi":"☎ Gọi MediCare"} onPress={()=>void startCall()} disabled={callActive||busy||recording||transcribing}/><Action label="＋ Mới" onPress={clear}/></View>
     <ScrollView ref={scroll} style={s.flex} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:true})}>
       {!messages.length&&<View style={s.welcome}><Text style={s.title}>Bạn cần hỗ trợ gì?</Text><Text style={s.muted}>Hỏi về thuốc, lịch uống hoặc cách sử dụng ứng dụng.</Text>
         {suggestions.map(text=><Action key={text} label={text} onPress={()=>void send(text)} disabled={busy}/>)}
         <Action label="Bạn là ai?" onPress={()=>void send("Bạn là ai?")} disabled={busy}/></View>}
       {messages.map(m=><View key={m.id} style={[s.bubble,m.role==="user"?s.user:s.assistant]}>
-        {m.role==="assistant"&&<Text style={s.source}>{m.source==="data"?"Hồ sơ · tại thời điểm hỏi":m.source==="ai"?"AI · nội dung đã kiểm soát":"Hướng dẫn an toàn"}</Text>}
+        {m.role==="assistant"&&<Text style={s.source}>{m.source==="data"?"Hồ sơ · tại thời điểm hỏi":m.source==="ai"?"AI · nội dung đã kiểm soát":m.source==="conversation"?"Trò chuyện MediCare":"Hướng dẫn an toàn"}</Text>}
         <Text style={[s.message,m.role==="user"&&s.userText]}>{m.text}</Text>
         {m.role==="assistant"&&<View style={s.actions}>
           <Action label={speaking===m.id?"■ Dừng đọc":"▷ Nghe"} onPress={()=>void speak(m)}/>
@@ -307,19 +307,28 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       {busy&&<View style={s.row}><ActivityIndicator color={colors.primary}/><Text style={[s.muted,s.flex]}>Đang xử lý...</Text><Action label="Dừng" onPress={cancel}/></View>}
       {!!error&&<View style={s.error}><Text style={s.errorText}>{error}</Text><View style={s.actions}><Action label="Thử lại" disabled={busy||!last} onPress={()=>void send(last,true)}/><Action label="Đóng" onPress={()=>setError("")}/></View></View>}
     </ScrollView>
-    {(recording||transcribing)&&<View style={s.voiceStatus}>
-      {transcribing&&<ActivityIndicator size="small" color={colors.primary}/>}
-      <Text style={s.muted}>{recording?"Đang ghi âm · tối đa 20 giây. Nhấn Dừng để chuyển thành chữ.":"Đang nhận diện tiếng Việt trên laptop..."}</Text>
-      {transcribing&&<Action label="Hủy" onPress={()=>void discardVoice()}/>}
-    </View>}
-    <View style={s.composer}>
-      <Pressable accessibilityRole="button" accessibilityLabel={recording?"Dừng ghi âm":"Ghi âm câu hỏi"} accessibilityHint="Ghi âm tối đa 20 giây; nội dung sẽ được chuyển thành chữ để bạn kiểm tra." disabled={busy||transcribing} onPress={()=>void (recording?stopRecording():startRecording())} style={[s.mic,recording&&s.micRecording,(busy||transcribing)&&s.disabled]}>
-        <Text style={s.micText}>{recording?"■":"🎙"}</Text>
-      </Pressable>
-      <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập hoặc nói câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
-      <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||recording||transcribing||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||recording||transcribing||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
-    </View>
-    <Text style={s.privacy}>Âm thanh gửi qua HTTPS đến Whisper trên laptop và được xóa sau nhận diện. Kiểm tra chữ trước khi gửi.</Text>
+    {callActive?<View style={s.callPanel}>
+      <Text style={s.callTitle}>Đang trò chuyện với MediCare</Text>
+      <Text style={s.callStatus}>{callPhase==="listening"?"Đang lắng nghe. Bạn cứ nói tự nhiên.":callPhase==="transcribing"?"Đang nhận diện giọng nói...":callPhase==="thinking"?"MediCare đang suy nghĩ...":"MediCare đang trả lời..."}</Text>
+      <View style={s.actions}>
+        {callPhase==="speaking"&&<Action label="Ngắt lời" onPress={interruptCall}/>}
+        <Action label="Kết thúc cuộc gọi" onPress={endCall}/>
+      </View>
+    </View>:<>
+      {(recording||transcribing)&&<View style={s.voiceStatus}>
+        {transcribing&&<ActivityIndicator size="small" color={colors.primary}/>}
+        <Text style={s.muted}>{recording?"Đang ghi âm · tối đa 20 giây. Nhấn Dừng để chuyển thành chữ.":"Đang nhận diện tiếng Việt trên laptop..."}</Text>
+        {transcribing&&<Action label="Hủy" onPress={()=>void discardVoice()}/>}
+      </View>}
+      <View style={s.composer}>
+        <Pressable accessibilityRole="button" accessibilityLabel={recording?"Dừng ghi âm":"Ghi âm câu hỏi"} accessibilityHint="Ghi âm tối đa 20 giây; nội dung sẽ được chuyển thành chữ để bạn kiểm tra." disabled={busy||transcribing} onPress={()=>void (recording?stopRecording():startRecording())} style={[s.mic,recording&&s.micRecording,(busy||transcribing)&&s.disabled]}>
+          <Text style={s.micText}>{recording?"■":"🎙"}</Text>
+        </Pressable>
+        <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập hoặc nói câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
+        <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||recording||transcribing||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||recording||transcribing||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
+      </View>
+      <Text style={s.privacy}>Bản thử nghiệm: âm thanh và câu trò chuyện được xử lý trên laptop qua Wi-Fi nội bộ, không gửi lên AI đám mây. Không nói mật khẩu, OTP hoặc thông tin định danh.</Text>
+    </>}
   </>;
 }
 const s=StyleSheet.create({
@@ -335,6 +344,7 @@ const s=StyleSheet.create({
   source:{fontSize:11,fontWeight:"700",color:colors.primaryDark},message:{fontSize:16,lineHeight:24,color:colors.text},userText:{color:colors.white,fontSize:16,fontWeight:"700"},
   actions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center"},error:{backgroundColor:"#FFF8EF",borderRadius:12,padding:10},errorText:{color:colors.warning,fontSize:14,lineHeight:20},
   voiceStatus:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8,paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface},
+  callPanel:{paddingHorizontal:16,paddingVertical:14,gap:8,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},callTitle:{fontSize:18,fontWeight:"800",color:colors.text,textAlign:"center"},callStatus:{fontSize:15,lineHeight:22,color:colors.primaryDark,textAlign:"center"},
   composer:{flexDirection:"row",alignItems:"flex-end",gap:8,padding:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
   mic:{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
   micRecording:{backgroundColor:"#FCE8E8",borderColor:"#D94B4B"},
