@@ -103,7 +103,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       recordingRef.current=false;setRecording(false);
       try{await recorder.stop();}catch{}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
-      setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
+      if(ticket===voiceVersion.current&&alive.current)setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
     }
   }
   async function stopRecording(){
@@ -125,7 +125,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }catch(cause){
       if(alive.current&&ticket===voiceVersion.current&&!current?.signal.aborted){setLast("");setError(voiceErrorMessage(cause));}
     }finally{
-      voiceController.current=null;
+      if(voiceController.current===current)voiceController.current=null;
       if(uri){try{new File(uri).delete();}catch{}}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
       if(alive.current&&ticket===voiceVersion.current)setTranscribing(false);
@@ -137,7 +137,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     void discardVoice();
     stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
   },[stopSpeech,discardVoice]);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(async()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
   useFocusEffect(useCallback(()=>()=>{clear();},[clear]));
   useEffect(()=>{
     const listener=AppState.addEventListener("change",state=>{if(state!=="active")clear();});
