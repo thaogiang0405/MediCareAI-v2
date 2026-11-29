@@ -52,9 +52,13 @@ export const topics = {
     "Trong khu vực Thuốc, chọn Xem ảnh đơn thuốc đã lưu. Chọn đúng hồ sơ người cao tuổi nếu bạn là người chăm sóc, rồi nhấn Xem ảnh gốc để mở ảnh.",
     "Mở mục Ảnh đơn thuốc, chọn đơn đã lưu và nhấn Xem ảnh gốc. Chỉ chủ hồ sơ và người chăm sóc đang kết nối mới được xem ảnh."
   ],
+  register: [
+    "Ở màn hình Đăng nhập, chọn Chưa có tài khoản? Đăng ký ngay. Chọn vai trò Người cao tuổi hoặc Người thân, điền họ tên, email, mật khẩu và xác nhận mật khẩu rồi nhấn Tạo tài khoản.",
+    "Từ màn hình Đăng nhập, nhấn Đăng ký ngay, chọn đúng vai trò và hoàn tất biểu mẫu. Dùng email bạn truy cập được; không chia sẻ mật khẩu."
+  ],
   account: [
-    "Tại màn hình Đăng nhập, chọn Quên mật khẩu?, nhập email đã đăng ký rồi gửi yêu cầu. Kiểm tra hộp thư và làm theo hướng dẫn đặt lại mật khẩu. Không chia sẻ mật khẩu hoặc mã xác minh.",
-    "Nếu quên mật khẩu, mở màn hình Đăng nhập, nhấn Quên mật khẩu? và nhập email tài khoản. Nếu chưa nhận email, kiểm tra thư rác và xác nhận địa chỉ email."
+    "Nếu quên mật khẩu, mở màn hình Đăng nhập, chọn Quên mật khẩu?, nhập email tài khoản và gửi yêu cầu. Kiểm tra hộp thư hoặc thư rác để làm theo hướng dẫn đặt lại.",
+    "Nếu không đăng nhập được, kiểm tra kết nối mạng, email và mật khẩu. Nếu quên mật khẩu, chọn Quên mật khẩu? trên màn hình Đăng nhập. Không chia sẻ mật khẩu hoặc mã xác minh."
   ]
 } as const;
 
@@ -93,7 +97,7 @@ const domainWords = new Set([
   "chan","doan","dieu","tri","tac","dung","phu","benh","nguc","tho","kho","tinh","dot","quy","liet",
   "nua","meo","mieng","giat","ngo","doc","sung","moi","luoi","hong","chay","mau","cap","cuu","nham",
   "thay","khong","nen","can","giup","chuc","nang","cham","soc","suc","khoe","ung","tro","gioi",
-  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat","medicare",
+  "thieu","ban","xin","chao","ai","may","khi","dau","o","phan","hoi","xem","duyet","tu","choi","trong","tren","nhung","mot","vay","thi","voi","nhe","roi","hay","ma","tuong","ngat","medicare","toan","thanh","nhat",
   "tin","lieu","lich","su","cai","dat","email","gui","gui","huong","dan","nhac","nho","uoc","mat",
   "ngu","ngu","kham","sot","ho","bung","chong","mat","phat","ban","ngua","di","ung","nang","muc",
   "do","ton","kho","vien","hop","so","luong","con","lai","sap","het"
@@ -238,6 +242,9 @@ const guideRules: [Topic, readonly string[]][] = [
   ]],
   ["prescriptions",[
     "xem anh don thuoc","anh don thuoc da luu","don thuoc da luu","xem anh goc","xem lai don thuoc"
+  ]],
+  ["register",[
+    "dang ky tai khoan","tao tai khoan","chua co tai khoan","dang ky medicare","tao tai khoan medicare"
   ]],
   ["account",[
     "quen mat khau","lay lai mat khau","dat lai mat khau","khong dang nhap duoc","loi dang nhap","doi mat khau"
