@@ -6,7 +6,7 @@
 - The app records only while the assistant screen is active. During normal listening, iOS audio metering ends a user turn after 1.25 seconds of detected silence (typically about 1.25–1.5 seconds because metering is sampled every 250 ms); each user turn is capped at 20 seconds. Short pauses below this window do not submit the recording.
 - While MediCare speaks, the microphone remains active in a temporary local recording. Call audio is routed through the iPhone earpiece to reduce speaker echo. Automatic barge-in is deliberately conservative: six consecutive metering samples above -28 dB (about 1.25 seconds) are required before TTS stops. Brief knocks and quiet room sounds should not trigger it. A 1.5-second look-back helps preserve the beginning of the user's phrase. Loud sustained TV audio or another nearby speaker can still trigger it; retain the manual interrupt control as a fallback.
 - If the user does not interrupt, the temporary monitoring recording is deleted locally when TTS finishes and is never uploaded. Monitoring segments rotate every 75 seconds. If the user interrupts, the app sends the recording to the Windows laptop over HTTPS; the server skips the pre-interruption portion before transcription. Raw uploads are capped at 100 seconds and 6 MB.
-- faster-whisper transcribes Vietnamese locally on CPU (small, int8).
+- faster-whisper transcribes Vietnamese locally on CPU (small, int8). The server runs a short silent-audio inference warm-up before announcing readiness, so the first real transcription does not pay the model's initial execution setup cost.
 - The transcript is passed through the MediCare policy layer. Emergency, clinical, medication, personal-data and app-data requests are handled locally in the app; they are not forwarded as free-form chat to Qwen.
 - Safe everyday conversation is sent to the Qwen model running on this same laptop over the trusted LAN. Only the last six safe conversational turns are sent for context. No Firebase records, Firebase tokens, medication data, credentials or raw audio are sent to Ollama.
 - The app reads the reply aloud with the phone's Vietnamese system voice, then automatically listens for the next turn. The user can interrupt the reply or end the call at any time.
@@ -24,7 +24,7 @@
 7. Copy the HTTPS URL and temporary token printed by the server into the local `.env`:
    - `EXPO_PUBLIC_MEDICARE_VOICE_URL=https://<Wi-Fi-IP>:8766`
    - `EXPO_PUBLIC_MEDICARE_VOICE_TOKEN=<temporary-token>`
-8. Keep Ollama running with `qwen3:4b-instruct`. In a second CMD, run `npm run ai:proxy` and copy its temporary token into the local `.env`:
+8. Keep Ollama running with `qwen3:4b-instruct`. In a second CMD, run `npm run ai:proxy`. The proxy warms Qwen before it starts accepting requests and asks Ollama to keep the model loaded for 15 minutes after the latest request. Wait for `Qwen warm-up complete` before opening the app. Then copy its temporary token into the local `.env`:
    - `EXPO_PUBLIC_MEDICARE_AI_PROXY_URL=https://<Wi-Fi-IP>:8765`
    - `EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN=<temporary-token>`
 9. Restart Expo with `npx expo start --lan --clear`. The iPhone and laptop must be on the same trusted Wi-Fi network.
