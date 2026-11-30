@@ -176,7 +176,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
               if(silenceDurationMs.current>=1800)void stopRecording(true);
             }
           }
-          if(elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
+          if(interruptStartMsRef.current===null&&elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
         },250);
       }
       recordingTimer.current=setTimeout(()=>{
