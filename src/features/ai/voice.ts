@@ -15,7 +15,7 @@ export function getVoiceSetupError():string|null {
   return null;
 }
 
-export async function transcribeVoice(uri:string,signal:AbortSignal):Promise<string> {
+export async function transcribeVoice(uri:string,signal:AbortSignal,trimStartMs=0):Promise<string> {
   const setup=getVoiceSetupError();
   if(setup) throw new Error("voice-not-configured");
   const file=new File(uri);
@@ -24,7 +24,11 @@ export async function transcribeVoice(uri:string,signal:AbortSignal):Promise<str
     if(file.size>6*1024*1024) throw new Error("voice-too-large");
     const response=await expoFetch(voiceUrl+"/api/transcribe",{
       method:"POST",
-      headers:{"Content-Type":"audio/mp4",Authorization:"Bearer "+voiceToken},
+      headers:{
+        "Content-Type":"audio/mp4",
+        Authorization:"Bearer "+voiceToken,
+        ...(trimStartMs>0?{"X-Audio-Start-Seconds":String(Math.max(0,trimStartMs/1000))}:{})
+      },
       body:file,
       signal,
       redirect:"error",
@@ -47,7 +51,7 @@ export function voiceErrorMessage(error:unknown):string {
   const code=error instanceof Error?error.message:"";
   if(code==="voice-not-configured") return getVoiceSetupError()??"Chưa cấu hình Whisper.";
   if(code==="voice-unauthorized") return "Token Whisper đã thay đổi. Cập nhật .env rồi mở lại Expo.";
-  if(code==="voice-too-long") return "Bản ghi vượt giới hạn 20 giây hoặc 6 MB. Hãy nói ngắn hơn.";
+  if(code==="voice-too-long") return "Âm thanh vượt giới hạn kỹ thuật 45 giây hoặc 6 MB. Hãy thử lại.";
   if(code==="voice-too-large") return "Tệp ghi âm quá lớn. Hãy nói ngắn hơn.";
   if(code==="voice-no-speech"||code==="voice-empty") return "Chưa nhận diện được giọng nói. Hãy nói rõ hơn rồi thử lại.";
   if(code==="voice-busy") return "Whisper đang xử lý yêu cầu khác. Vui lòng thử lại sau.";
