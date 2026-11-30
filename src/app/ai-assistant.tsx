@@ -14,10 +14,13 @@ import { classify } from "@/features/ai/policy";
 import { readAssistantData, type AssistantScope } from "@/features/ai/data";
 import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversation, sendAssistantTopic } from "@/features/ai/assistant";
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
+import { createBargeInDetector, getBargeInStartMs } from "@/features/ai/bargeIn";
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
 type CallPhase = "idle"|"listening"|"transcribing"|"thinking"|"speaking";
 const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, ios: { ...(RecordingPresets.HIGH_QUALITY.ios ?? {}), isMeteringEnabled: true } };
+const CALL_MONITOR_ROTATE_MS = 17_000;
+const CALL_TURN_MAX_MS = 20_000;
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
 const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
 function Action({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}){
@@ -72,6 +75,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0),clearRef=useRef<()=>void>(()=>{});
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
+  const bargeInDetector=useRef(createBargeInDetector());
+  const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
@@ -79,6 +84,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     if(callRestartTimer.current){clearTimeout(callRestartTimer.current);callRestartTimer.current=null;}
     voiceController.current?.abort();voiceController.current=null;
+    monitoringSpeechRef.current=false;interruptStartMsRef.current=null;bargeInDetector.current.reset();
     if(recordingRef.current){
       recordingRef.current=false;
       try{await recorder.stop();}catch{}
@@ -88,13 +94,36 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
     if(alive.current){setRecording(false);setTranscribing(false);}
   },[recorder]);
-  async function startRecording(forCall=false){
+  async function discardCurrentRecording(restoreAudioMode=true){
+    if(!recordingRef.current)return;
+    recordingRef.current=false;monitoringSpeechRef.current=false;interruptStartMsRef.current=null;
+    if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
+    if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
+    setRecording(false);
+    try{await recorder.stop();}catch{}
+    const uri=recorder.uri;
+    if(uri){try{new File(uri).delete();}catch{}}
+    if(restoreAudioMode){try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}
+  }
+  async function rotateSpeechMonitor(){
+    if(!callActiveRef.current||!recordingRef.current||!monitoringSpeechRef.current)return;
+    await discardCurrentRecording(false);
+    if(callActiveRef.current)await startRecording(true,true);
+  }
+  async function resumeListeningAfterSpeech(){
+    if(!callActiveRef.current)return;
+    if(monitoringSpeechRef.current&&recordingRef.current)await discardCurrentRecording(true);
+    else if(recordingRef.current||transcribing)return;
+    if(callActiveRef.current&&!recordingRef.current&&!transcribing)await startRecording(true);
+  }
+  async function startRecording(forCall=false,monitorSpeech=false){
     if(lock.current||transcribing||recordingRef.current||(forCall&&!callActiveRef.current))return;
     const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
     try{
-      setError("");stopSpeech();
+      setError("");
+      if(!monitorSpeech)stopSpeech();
       const permission=await AudioModule.requestRecordingPermissionsAsync();
       if(ticket!==voiceVersion.current||!alive.current)return;
       if(!permission.granted){
@@ -102,14 +131,15 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
         return;
       }
-      await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true});
+      await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true,...(forCall?{shouldRouteThroughEarpiece:true}:{})});
       if(ticket!==voiceVersion.current||!alive.current){await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       await recorder.prepareToRecordAsync();
       if(ticket!==voiceVersion.current||!alive.current){try{await recorder.stop();}catch{}await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       recorder.record();
-      recordingRef.current=true;setRecording(true);
+      recordingRef.current=true;setRecording(true);monitoringSpeechRef.current=monitorSpeech;
+      interruptStartMsRef.current=null;bargeInDetector.current.reset();
       if(forCall){
-        setCallPhase("listening");
+        setCallPhase(monitorSpeech?"speaking":"listening");
         speechDetected.current=false;silenceDurationMs.current=0;
         meterTimer.current=setInterval(()=>{
           if(!callActiveRef.current||!recordingRef.current)return;
@@ -117,6 +147,21 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
           try{status=recorder.getStatus();}catch{return;}
           const elapsed=status.durationMillis;
           const meter=status.metering;
+          if(monitoringSpeechRef.current){
+            if(typeof meter==="number"&&bargeInDetector.current.push(meter)){
+              monitoringSpeechRef.current=false;
+              speechDetected.current=true;
+              interruptStartMsRef.current=getBargeInStartMs(elapsed);
+              silenceDurationMs.current=0;
+              if(recordingTimer.current)clearTimeout(recordingTimer.current);
+              recordingTimer.current=setTimeout(()=>{void stopRecording(true);},CALL_TURN_MAX_MS);
+              stopSpeech();
+              setCallPhase("listening");
+              return;
+            }
+            if(elapsed>=CALL_MONITOR_ROTATE_MS)void rotateSpeechMonitor();
+            return;
+          }
           if(typeof meter==="number"){
             if(meter>-42){speechDetected.current=true;silenceDurationMs.current=0;}
             else if(speechDetected.current&&elapsed>900){
@@ -124,13 +169,17 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
               if(silenceDurationMs.current>=1800)void stopRecording(true);
             }
           }
-          if(elapsed>=20_000)void stopRecording(true);
+          if(elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
         },250);
       }
-      recordingTimer.current=setTimeout(()=>{void stopRecording(forCall);},20_000);
+      recordingTimer.current=setTimeout(()=>{
+        if(monitorSpeech)void rotateSpeechMonitor();
+        else void stopRecording(forCall);
+      },monitorSpeech?CALL_MONITOR_ROTATE_MS:CALL_TURN_MAX_MS);
     }catch{
-      recordingRef.current=false;setRecording(false);
+      recordingRef.current=false;monitoringSpeechRef.current=false;setRecording(false);
       if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
+      if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
       try{await recorder.stop();}catch{}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
       if(ticket===voiceVersion.current&&alive.current){
@@ -142,6 +191,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   async function stopRecording(autoSend=false){
     if(!recordingRef.current)return;
     const ticket=voiceVersion.current;
+    const trimStartMs=interruptStartMsRef.current??0;
+    interruptStartMsRef.current=null;monitoringSpeechRef.current=false;bargeInDetector.current.reset();
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     recordingRef.current=false;setRecording(false);setTranscribing(true);setError("");
@@ -157,7 +208,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current){if(uri){try{new File(uri).delete();}catch{}}return;}
       if(!uri)throw new Error("voice-empty");
       current=new AbortController();voiceController.current=current;
-      const recognized=await transcribeVoice(uri,current.signal);
+      const recognized=await transcribeVoice(uri,current.signal,trimStartMs);
       if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted){
         if(autoSend&&callActiveRef.current)autoTranscript=recognized;
         else setDraft(existing=>existing.trim()?existing.trim()+" "+recognized:recognized);
@@ -204,6 +255,16 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     stopSpeech();void discardVoice();
   }
   function interruptCall(){
+    if(callActiveRef.current&&monitoringSpeechRef.current&&recordingRef.current){
+      let elapsed=0;
+      try{elapsed=recorder.getStatus().durationMillis;}catch{}
+      monitoringSpeechRef.current=false;speechDetected.current=true;
+      interruptStartMsRef.current=getBargeInStartMs(elapsed);
+      silenceDurationMs.current=0;
+      if(recordingTimer.current)clearTimeout(recordingTimer.current);
+      recordingTimer.current=setTimeout(()=>{void stopRecording(true);},CALL_TURN_MAX_MS);
+      setCallPhase("listening");
+    }
     stopSpeech();
     if(busy){version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);}
     if(callActiveRef.current&&!recordingRef.current&&!transcribing){setCallPhase("listening");void startRecording(true);}
@@ -266,7 +327,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}
       if(fromCall&&callActiveRef.current&&spokenReply){
         setCallPhase("speaking");
-        speakText(spokenReply,null,()=>{if(callActiveRef.current)void startRecording(true);});
+        await startRecording(true,true);
+        if(callActiveRef.current&&monitoringSpeechRef.current){
+          speakText(spokenReply,null,()=>{void resumeListeningAfterSpeech();});
+        }
       }
     }
   }
@@ -325,7 +389,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     </ScrollView>
     {callActive?<View style={s.callPanel}>
       <Text style={s.callTitle}>Đang trò chuyện với MediCare</Text>
-      <Text style={s.callStatus}>{callPhase==="listening"?"Đang lắng nghe. Bạn cứ nói tự nhiên.":callPhase==="transcribing"?"Đang nhận diện giọng nói...":callPhase==="thinking"?"MediCare đang suy nghĩ...":"MediCare đang trả lời..."}</Text>
+      <Text style={s.callStatus}>{callPhase==="listening"?"Đang lắng nghe. Bạn cứ nói tự nhiên.":callPhase==="transcribing"?"Đang nhận diện giọng nói...":callPhase==="thinking"?"MediCare đang suy nghĩ...":"MediCare đang trả lời. Bạn có thể nói chen ngang bất cứ lúc nào."}</Text>
       <View style={s.actions}>
         {(callPhase==="speaking"||callPhase==="thinking")&&<Action label="Ngắt lời" onPress={interruptCall}/>}
         <Pressable accessibilityRole="button" accessibilityLabel="Kết thúc cuộc gọi" onPress={endCall} style={s.endCallButton}><Text style={s.endCallText}>■  Kết thúc cuộc gọi</Text></Pressable>
