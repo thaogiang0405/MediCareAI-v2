@@ -223,35 +223,28 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
   useEffect(() => {
     if (!ownerUid) return;
     let active = true;
-    try {
-      const stop = watchHealthRecords(
-        ownerUid,
-        items => {
-          if (active) {
-            setRecordSnapshot({ ownerUid, items });
-            setRecordFailure(null);
-          }
-        },
-        error => {
-          if (active) {
-            setRecordSnapshot(null);
-            setRecordFailure({
-              ownerUid,
-              message: error.message || "Không thể tải dữ liệu sức khỏe.",
-            });
-          }
-        },
-      );
-      return () => {
-        active = false;
-        stop();
-      };
-    } catch {
-      setRecordFailure({ ownerUid, message: "Chưa thể kết nối dữ liệu sức khỏe. Vui lòng thử lại." });
-      return () => {
-        active = false;
-      };
-    }
+    const stop = watchHealthRecords(
+      ownerUid,
+      items => {
+        if (active) {
+          setRecordSnapshot({ ownerUid, items });
+          setRecordFailure(null);
+        }
+      },
+      () => {
+        if (active) {
+          setRecordSnapshot(null);
+          setRecordFailure({
+            ownerUid,
+            message: "Không thể tải dữ liệu sức khỏe. Vui lòng kiểm tra kết nối và thử lại.",
+          });
+        }
+      },
+    );
+    return () => {
+      active = false;
+      stop();
+    };
   }, [ownerUid]);
 
   const records = ownerUid && recordSnapshot?.ownerUid === ownerUid
@@ -527,27 +520,6 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
                       <Text style={styles.sectionTitle}>Lịch sử đo</Text>
                       <Text style={styles.sectionHint}>Mới nhất trước</Text>
                     </View>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setFilter("all")}
-                        style={[styles.filterChip, filter === "all" && styles.filterChipActive]}
-                      >
-                        <Text style={[styles.filterText, filter === "all" && styles.filterTextActive]}>Tất cả</Text>
-                      </Pressable>
-                      {METRIC_TYPES.map(type => (
-                        <Pressable
-                          key={"history-" + type}
-                          accessibilityRole="button"
-                          onPress={() => setFilter(type)}
-                          style={[styles.filterChip, filter === type && styles.filterChipActive]}
-                        >
-                          <Text style={[styles.filterText, filter === type && styles.filterTextActive]}>
-                            {metricName(type)}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
                     {filteredRecords.length === 0 ? (
                       <Text style={styles.emptyText}>Không có bản ghi thuộc loại chỉ số này.</Text>
                     ) : (
