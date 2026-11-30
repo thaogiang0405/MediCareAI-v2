@@ -10,14 +10,14 @@ test("does not finalize a turn before speech has been detected", () => {
 });
 
 test("keeps listening during pauses shorter than the endpoint threshold", () => {
-  for (const silenceMs of [0, 250, 500, 750, 1000]) {
+  for (const silenceMs of [0, 250, 500, 750, 999]) {
     assert.equal(shouldFinalizeSpeechTurn(true, silenceMs), false);
   }
 });
 
 test("finalizes after 1 second of silence following speech", () => {
   assert.equal(SPEECH_END_SILENCE_MS, 1000);
-  assert.equal(shouldFinalizeSpeechTurn(true, 1250), true);
+  assert.equal(shouldFinalizeSpeechTurn(true, 1000), true);
 });
 
 test("does not finalize for invalid silence durations", () => {
