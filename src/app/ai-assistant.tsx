@@ -124,7 +124,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   async function startRecording(forCall=false,monitorSpeech=false){
     if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||recordingTransitionRef.current||(forCall&&!callActiveRef.current))return;
     const setup=getVoiceSetupError();
-    if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
+    if(setup){setError(setup);if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
     startingRecordingRef.current=true;
     const ticket=++voiceVersion.current;
     try{
@@ -134,7 +134,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current)return;
       if(!permission.granted){
         setError("MediCare cần quyền micro để trò chuyện bằng giọng nói. Bạn có thể bật quyền trong Cài đặt iPhone.");
-        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+        if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
         return;
       }
       await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true,...(forCall?{shouldRouteThroughEarpiece:true}:{})});
