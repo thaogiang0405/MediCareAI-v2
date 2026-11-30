@@ -12,6 +12,7 @@ import ssl
 import tempfile
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -93,7 +94,43 @@ MODEL = WhisperModel(
     num_workers=1,
     download_root=str(MODEL_CACHE),
 )
-print("Whisper model ready. Audio is processed locally; transcripts are not logged.")
+
+
+def warm_up_model() -> float:
+    started = time.perf_counter()
+    warmup_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="medicare-whisper-warmup-", suffix=".wav", delete=False) as temp:
+            warmup_path = temp.name
+        with wave.open(warmup_path, "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(16000)
+            audio.writeframes(bytes(16000 * 2))
+        segments, _info = MODEL.transcribe(
+            warmup_path,
+            language="vi",
+            beam_size=1,
+            condition_on_previous_text=False,
+            vad_filter=False,
+            temperature=0.0,
+        )
+        list(segments)
+        return time.perf_counter() - started
+    finally:
+        if warmup_path:
+            try:
+                os.remove(warmup_path)
+            except OSError:
+                pass
+
+
+print("Warming Whisper inference engine...")
+WHISPER_WARMUP_SECONDS = warm_up_model()
+print(
+    f"Whisper model ready. Startup inference warm-up: {WHISPER_WARMUP_SECONDS:.1f}s. "
+    "Audio is processed locally; transcripts are not logged."
+)
 
 
 class VoiceHandler(BaseHTTPRequestHandler):
