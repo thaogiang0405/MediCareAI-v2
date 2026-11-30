@@ -123,10 +123,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   }
   async function startRecording(forCall=false,monitorSpeech=false){
     if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||recordingTransitionRef.current||(forCall&&!callActiveRef.current))return;
-    startingRecordingRef.current=true;
-    const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
+    startingRecordingRef.current=true;
+    const ticket=++voiceVersion.current;
     try{
       setError("");
       if(!monitorSpeech)stopSpeech();
