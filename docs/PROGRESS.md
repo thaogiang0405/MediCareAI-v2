@@ -137,3 +137,5 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Do not merge Phase 08 into main; Phase 09 performs overall integration.
 
 - Follow-up review found and corrected a Firestore Rules test collection-reference construction bug and hardened metric-type validation against inherited object keys. These corrections still require test execution; no Rules deployment has occurred.
+
+- Phase 08 UI implementation started: added a dedicated health screen for senior owners and connected caregivers, with metric entry/editing, recent overview, filtered history and a lightweight trend chart. The screen uses the existing health Firestore service and connection listener; caregiver access remains read-only. Changes require local typecheck/lint/tests and iPhone validation. No Firebase Rules deployment.

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
@@ -11,7 +11,7 @@ const features = [
   {
     symbol: "♡",
     title: "Sức khỏe",
-    description: "Theo dõi các chỉ số cơ thể.",
+    description: "Ghi nhận, xem lịch sử và biểu đồ sức khỏe.",
   },
 ];
 
@@ -55,23 +55,28 @@ export default function SeniorHomeScreen() {
 
         <View style={styles.featureGrid}>
           {features.map((feature) => (
-            <View key={feature.title} style={styles.featureCard}>
+            <Pressable
+              key={feature.title}
+              accessibilityRole="button"
+              onPress={() => router.push("/health")}
+              style={styles.featureCard}
+            >
               <View style={styles.iconCircle}>
                 <Text style={styles.iconText}>{feature.symbol}</Text>
               </View>
               <Text style={styles.featureTitle}>{feature.title}</Text>
               <Text style={styles.featureDescription}>{feature.description}</Text>
               <View style={styles.comingSoonBadge}>
-                <Text style={styles.comingSoonText}>Sắp ra mắt</Text>
+                <Text style={styles.comingSoonText}>Mở theo dõi</Text>
               </View>
-            </View>
+            </Pressable>
           ))}
         </View>
 
         <View style={styles.footerCard}>
           <Text style={styles.footerTitle}>MediCare AI đồng hành cùng bạn</Text>
           <Text style={styles.footerDescription}>
-            Các tiện ích sẽ được mở lần lượt sau khi hoàn thiện kết nối và kiểm thử.
+            Bạn có thể ghi nhận các chỉ số và xem lại lịch sử sức khỏe ngay tại đây.
           </Text>
         </View>
 
