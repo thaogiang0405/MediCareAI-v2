@@ -92,6 +92,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     return voiceLoadPromise.current;
   },[]);
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
+  const callTurnStartedAt=useRef<number|null>(null);
   const bargeInDetector=useRef(createBargeInDetector());
   const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
   const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false),assistantSpeakingRef=useRef(false);
@@ -217,6 +218,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   async function stopRecording(autoSend=false){
     if(!recordingRef.current)return;
     const ticket=voiceVersion.current;
+    if(autoSend&&callActiveRef.current)callTurnStartedAt.current=Date.now();
     const trimStartMs=interruptStartMsRef.current??0;
     interruptStartMsRef.current=null;monitoringSpeechRef.current=false;bargeInDetector.current.reset();
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
@@ -234,7 +236,9 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current){if(uri){try{new File(uri).delete();}catch{}}return;}
       if(!uri)throw new Error("voice-empty");
       current=new AbortController();voiceController.current=current;
+      const transcriptionStartedAt=Date.now();
       const recognized=await transcribeVoice(uri,current.signal,trimStartMs);
+      if(__DEV__&&autoSend)console.info("[MediCare latency] Whisper app round-trip="+(Date.now()-transcriptionStartedAt)+"ms");
       if(alive.current&&ticket===voiceVersion.current&&!current.signal.aborted){
         if(autoSend&&callActiveRef.current)autoTranscript=recognized;
         else setDraft(existing=>existing.trim()?existing.trim()+" "+recognized:recognized);
@@ -358,7 +362,9 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         if(isCurrent()){add({role:"assistant",text:reply,source:"ai"});spokenReply=reply;}
       }else{
         const history=messages.filter(message=>message.source==="conversation").slice(-6).map(message=>({role:message.role,text:message.text}));
+        const modelStartedAt=Date.now();
         const reply=await sendAssistantConversation(question,history,current.signal);
+        if(__DEV__&&fromCall)console.info("[MediCare latency] Qwen app round-trip="+(Date.now()-modelStartedAt)+"ms");
         if(isCurrent()){add({role:"assistant",text:reply,source:"conversation"});spokenReply=reply;}
       }
     }catch(cause){
@@ -390,6 +396,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
   function speakText(text:string,messageId:number|null,onDone?:()=>void){
+    if(__DEV__&&messageId===null&&callTurnStartedAt.current!==null){console.info("[MediCare latency] End of speech to TTS start="+(Date.now()-callTurnStartedAt.current)+"ms");callTurnStartedAt.current=null;}
     stopSpeech();assistantSpeakingRef.current=true;const ticket=++speechVersion.current;setSpeaking(messageId??-1);
     const finish=()=>{if(alive.current&&ticket===speechVersion.current){assistantSpeakingRef.current=false;setSpeaking(null);onDone?.();}};
     void (async()=>{
