@@ -51,7 +51,7 @@ export function voiceErrorMessage(error:unknown):string {
   const code=error instanceof Error?error.message:"";
   if(code==="voice-not-configured") return getVoiceSetupError()??"Chưa cấu hình Whisper.";
   if(code==="voice-unauthorized") return "Token Whisper đã thay đổi. Cập nhật .env rồi mở lại Expo.";
-  if(code==="voice-too-long") return "Âm thanh vượt giới hạn kỹ thuật 45 giây hoặc 6 MB. Hãy thử lại.";
+  if(code==="voice-too-long") return "Âm thanh vượt giới hạn kỹ thuật 100 giây hoặc 6 MB. Hãy thử lại.";
   if(code==="voice-too-large") return "Tệp ghi âm quá lớn. Hãy nói ngắn hơn.";
   if(code==="voice-no-speech"||code==="voice-empty") return "Chưa nhận diện được giọng nói. Hãy nói rõ hơn rồi thử lại.";
   if(code==="voice-busy") return "Whisper đang xử lý yêu cầu khác. Vui lòng thử lại sau.";
