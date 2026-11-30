@@ -70,6 +70,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const router=useRouter();
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[last,setLast]=useState(""),[speaking,setSpeaking]=useState<number|null>(null);
   const [recording,setRecording]=useState(false),[transcribing,setTranscribing]=useState(false);
+  const transcribingRef=useRef(false);
   const [callActive,setCallActive]=useState(false),[callPhase,setCallPhase]=useState<CallPhase>("idle");
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
@@ -92,6 +93,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(uri){try{new File(uri).delete();}catch{}}
     }
     try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+    transcribingRef.current=false;
     if(alive.current){setRecording(false);setTranscribing(false);}
   },[recorder]);
   async function discardCurrentRecording(restoreAudioMode=true){
@@ -113,11 +115,11 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   async function resumeListeningAfterSpeech(){
     if(!callActiveRef.current)return;
     if(monitoringSpeechRef.current&&recordingRef.current)await discardCurrentRecording(true);
-    else if(recordingRef.current||transcribing)return;
-    if(callActiveRef.current&&!recordingRef.current&&!transcribing)await startRecording(true);
+    else if(recordingRef.current||transcribingRef.current)return;
+    if(callActiveRef.current&&!recordingRef.current&&!transcribingRef.current)await startRecording(true);
   }
   async function startRecording(forCall=false,monitorSpeech=false){
-    if(lock.current||transcribing||recordingRef.current||(forCall&&!callActiveRef.current))return;
+    if(lock.current||transcribingRef.current||recordingRef.current||(forCall&&!callActiveRef.current))return;
     const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
@@ -195,7 +197,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     interruptStartMsRef.current=null;monitoringSpeechRef.current=false;bargeInDetector.current.reset();
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
-    recordingRef.current=false;setRecording(false);setTranscribing(true);setError("");
+    recordingRef.current=false;setRecording(false);transcribingRef.current=true;setTranscribing(true);setError("");
     if(autoSend&&callActiveRef.current)setCallPhase("transcribing");
     let uri:string|null=null;
     let current:AbortController|null=null;
@@ -224,6 +226,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(voiceController.current===current)voiceController.current=null;
       if(uri){try{new File(uri).delete();}catch{}}
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+      if(ticket===voiceVersion.current)transcribingRef.current=false;
       if(alive.current&&ticket===voiceVersion.current)setTranscribing(false);
     }
     if(ticket!==voiceVersion.current||!alive.current)return;
@@ -267,7 +270,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }
     stopSpeech();
     if(busy){version.current++;controller.current?.abort();controller.current=null;lock.current=false;setBusy(false);}
-    if(callActiveRef.current&&!recordingRef.current&&!transcribing){setCallPhase("listening");void startRecording(true);}
+    if(callActiveRef.current&&!recordingRef.current&&!transcribingRef.current){setCallPhase("listening");void startRecording(true);}
   }
   function clear(){
     callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
