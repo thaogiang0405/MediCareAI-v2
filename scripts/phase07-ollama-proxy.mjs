@@ -12,6 +12,9 @@ const TOKEN = randomBytes(32).toString("base64url");
 const OLLAMA_URL = "http://127.0.0.1:11434";
 const CERT_DIR = join(dirname(fileURLToPath(import.meta.url)), "voice", "certs");
 const MAX_BODY_BYTES = 12 * 1024;
+const MODEL_KEEP_ALIVE = process.env.MEDICARE_OLLAMA_KEEP_ALIVE || "15m";
+let modelReady = false;
+let modelWarmupMs = null;
 function findCertificatePair() {
   let keys = [];
   try {
@@ -80,16 +83,37 @@ function safeConversationReply(value) {
 async function callOllama(messages,options,signal) {
   const upstream=await fetch(OLLAMA_URL+"/api/chat",{
     method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({model:MODEL,stream:false,keep_alive:"5m",messages,options}),
+    body:JSON.stringify({model:MODEL,stream:false,keep_alive:MODEL_KEEP_ALIVE,messages,options}),
     signal
   });
   if(!upstream.ok) throw new Error("local-model-unavailable");
   const data=await upstream.json();
   return typeof data?.message?.content==="string"?data.message.content.trim():"";
 }
+async function warmModel() {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
+  try {
+    const reply = await callOllama([
+      { role: "system", content: "Chỉ trả lời đúng một từ: SẴN SÀNG. /no_think" },
+      { role: "user", content: "Kiểm tra khởi động MediCare." }
+    ], { num_ctx: 512, num_predict: 4, temperature: 0 }, controller.signal);
+    if (!reply) throw new Error("empty-warmup-response");
+    modelReady = true;
+    modelWarmupMs = Date.now() - started;
+    console.log("Qwen warm-up complete in " + (modelWarmupMs / 1000).toFixed(1) + "s.");
+    console.log("Ollama keep-alive: " + MODEL_KEEP_ALIVE + ".");
+  } catch {
+    modelReady = false;
+    console.warn("Qwen warm-up was not completed. Check that Ollama is running and the model is available.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function handle(req,res) {
   if(!isPrivateIPv4(req.socket.remoteAddress)) return send(res,403,{error:"private-network-only"});
-  if(req.method==="GET"&&req.url==="/health") return send(res,200,{ok:true,service:"medicare-ai-local-proxy"});
+  if(req.method==="GET"&&req.url==="/health") return send(res,200,{ok:true,service:"medicare-ai-local-proxy",modelReady,warmupMs:modelWarmupMs});
   if(req.method!=="POST"||(req.url!=="/api/chat"&&req.url!=="/api/conversation")) return send(res,404,{error:"not-found"});
   if(!authorized(req.headers.authorization)) return send(res,401,{error:"unauthorized"});
   if(!String(req.headers["content-type"]||"").toLowerCase().includes("application/json")) return send(res,415,{error:"application-json-required"});
@@ -138,11 +162,16 @@ const server=createServer({cert:TLS.cert,key:TLS.key,minVersion:"TLSv1.2"},(req,
 server.requestTimeout=15000;
 server.headersTimeout=10000;
 server.on("error",e=>{console.error("Proxy startup failed:",e.message);process.exitCode=1;});
-server.listen(PORT,"0.0.0.0",()=>{
-  console.log("MediCare AI local HTTPS proxy — approved topics and safe conversation.");
-  console.log("Health: https://"+TLS.ip+":"+PORT+"/health");
-  console.log("Model:",MODEL);
-  console.log("Temporary development token (do not share; changes on restart):\n"+TOKEN);
-  console.log("Trusted LAN only. Conversation text is sent only to Ollama on this laptop. Never expose this proxy to the Internet.");
-});
+async function startServer() {
+  console.log("Warming up local Qwen model before accepting calls...");
+  await warmModel();
+  server.listen(PORT,"0.0.0.0",()=>{
+    console.log("MediCare AI local HTTPS proxy — approved topics and safe conversation.");
+    console.log("Health: https://"+TLS.ip+":"+PORT+"/health");
+    console.log("Model:",MODEL,modelReady?"(ready)":"(not warmed; first request may be slower)");
+    console.log("Temporary development token (do not share; changes on restart):\n"+TOKEN);
+    console.log("Trusted LAN only. Conversation text is sent only to Ollama on this laptop. Never expose this proxy to the Internet.");
+  });
+}
+void startServer();
 process.on("SIGINT",()=>server.close(()=>process.exit(0)));
