@@ -181,17 +181,6 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
           try{status=recorder.getStatus();}catch{return;}
           const elapsed=status.durationMillis;
           const meter=status.metering;
-          if(!monitoringSpeechRef.current){
-            const stats=meterDiagnostics.current;
-            if(typeof meter==="number"&&Number.isFinite(meter)){
-              stats.samples++;stats.min=Math.min(stats.min,meter);stats.max=Math.max(stats.max,meter);
-              if(meter>-42)stats.aboveSpeech++;else stats.belowSpeech++;
-            }else stats.missing++;
-            if(__DEV__&&Number.isFinite(elapsed)&&elapsed>=stats.nextLogAt){
-              stats.nextLogAt=elapsed+1000;
-              console.info("[MediCare VAD] t="+(elapsed/1000).toFixed(1)+"s meter="+(typeof meter==="number"&&Number.isFinite(meter)?meter.toFixed(1)+"dB":"missing")+" floor="+endpoint.noiseFloorDb.toFixed(1)+"dB start>="+endpoint.startThresholdDb.toFixed(1)+"dB end<"+endpoint.endThresholdDb.toFixed(1)+"dB speech="+endpoint.speechDetected+" silence="+endpoint.silenceDurationMs+"ms");
-            }
-          }
           if(monitoringSpeechRef.current){
             if(typeof meter==="number"&&bargeInDetector.current.push(meter)){
               monitoringSpeechRef.current=false;
@@ -211,9 +200,15 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
           const endpoint=speechEndpoint.current.push(meter);
           speechDetected.current=endpoint.speechDetected;
           silenceDurationMs.current=endpoint.silenceDurationMs;
+          const stats=meterDiagnostics.current;
           if(typeof meter==="number"&&Number.isFinite(meter)){
-            if(endpoint.speechDetected&&meter>=endpoint.startThresholdDb)meterDiagnostics.current.speechSamples++;
-            if(endpoint.speechDetected&&meter<endpoint.endThresholdDb)meterDiagnostics.current.silenceSamples++;
+            stats.samples++;stats.min=Math.min(stats.min,meter);stats.max=Math.max(stats.max,meter);
+            if(endpoint.speechDetected&&meter>=endpoint.startThresholdDb)stats.speechSamples++;
+            if(endpoint.speechDetected&&meter<endpoint.endThresholdDb)stats.silenceSamples++;
+          }else stats.missing++;
+          if(__DEV__&&Number.isFinite(elapsed)&&elapsed>=stats.nextLogAt){
+            stats.nextLogAt=elapsed+1000;
+            console.info("[MediCare VAD] t="+(elapsed/1000).toFixed(1)+"s meter="+(typeof meter==="number"&&Number.isFinite(meter)?meter.toFixed(1)+"dB":"missing")+" floor="+endpoint.noiseFloorDb.toFixed(1)+"dB start>="+endpoint.startThresholdDb.toFixed(1)+"dB end<"+endpoint.endThresholdDb.toFixed(1)+"dB speech="+endpoint.speechDetected+" silence="+endpoint.silenceDurationMs+"ms");
           }
           if(endpoint.shouldFinalize)void stopRecording(true);
           if(interruptStartMsRef.current===null&&elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
