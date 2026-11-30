@@ -11,6 +11,7 @@ import type { Profile } from "@/features/profile/profile";
 import { services } from "@/lib/firebase";
 import { colors } from "@/theme";
 import { classify } from "@/features/ai/policy";
+import { cleanAssistantText } from "@/features/ai/text";
 import { readAssistantData, type AssistantScope } from "@/features/ai/data";
 import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversation, sendAssistantTopic } from "@/features/ai/assistant";
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
@@ -335,8 +336,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     return()=>listener.remove();
   },[]);
   function add(item:Omit<Message,"id">){
+    const cleanItem=item.role==="assistant"?{...item,text:cleanAssistantText(item.text)}:item;
+    if(item.role==="assistant"&&!cleanItem.text)return;
     const id=++ids.current;
-    setMessages(items=>[...items,{...item,id}].slice(-30));
+    setMessages(items=>[...items,{...cleanItem,id}].slice(-30));
   }
   async function send(value:string,retry=false,fromCall=false){
     const question=value.trim();
@@ -398,6 +401,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
   function speakText(text:string,messageId:number|null,onDone?:()=>void){
+    const speechText=cleanAssistantText(text);
+    if(!speechText){onDone?.();return;}
     if(__DEV__&&messageId===null&&callTurnStartedAt.current!==null){console.info("[MediCare latency] End of speech to TTS start="+(timestampMs()-callTurnStartedAt.current)+"ms");callTurnStartedAt.current=null;}
     stopSpeech();assistantSpeakingRef.current=true;const ticket=++speechVersion.current;setSpeaking(messageId??-1);
     const finish=()=>{if(alive.current&&ticket===speechVersion.current){assistantSpeakingRef.current=false;setSpeaking(null);onDone?.();}};
@@ -407,7 +412,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         const voiceId=await loadVietnameseVoice();
         if(!alive.current||ticket!==speechVersion.current)return;
         if(!voiceId){setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");finish();return;}
-        const chunks=text.match(/[\s\S]{1,1000}/g)??[];
+        const chunks=speechText.match(/[\s\S]{1,1000}/g)??[];
         const next=(i:number)=>{
           if(!alive.current||ticket!==speechVersion.current)return;
           if(i>=chunks.length){finish();return;}
