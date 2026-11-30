@@ -80,8 +80,8 @@ test("a short pause does not end the turn when speech resumes", () => {
 test("barge-in can mark the endpoint as already speaking", () => {
   const detector = createSpeechEndpointDetector();
   detector.markSpeechDetected();
-  assert.equal(detector.push(-30).speechDetected, true);
-  assert.equal(detector.push(-30).silenceDurationMs, 500);
+  assert.equal(detector.push(-32).speechDetected, true);
+  assert.equal(detector.push(-32).silenceDurationMs, 500);
 });
 
 test("reset starts a fresh calibration and ignores invalid metering values", () => {
