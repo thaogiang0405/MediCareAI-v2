@@ -185,7 +185,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
   } | null>(null);
   const [recordFailure, setRecordFailure] = useState<{ ownerUid: string; message: string } | null>(null);
   const [filter, setFilter] = useState<MetricFilter>("all");
-  const [selectedRecordId, setSelectedRecordId] = useState("");
+  const [selectedRecord, setSelectedRecord] = useState<{ ownerUid: string; id: string } | null>(null);
   const [formVisible, setFormVisible] = useState(false);
   const [editing, setEditing] = useState<HealthRecord | null>(null);
   const [form, setForm] = useState<HealthFormState>(() => createEmptyForm());
@@ -206,12 +206,10 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
             : items[0]?.seniorUid ?? "",
         );
       },
-      error => {
+      () => {
         setConnections(null);
         setConnectionError("Không thể tải danh sách kết nối. Hãy kiểm tra mạng và thử lại.");
         setChosenUid("");
-        setRecordSnapshot(null);
-        setRecordFailure({ ownerUid: "", message: error.message });
       },
     );
   }, [family, user.uid]);
@@ -221,12 +219,6 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
     : undefined;
   const ownerUid = family ? selectedConnection?.seniorUid ?? "" : user.uid;
   const ownerName = family ? selectedConnection?.seniorDisplayName ?? "" : profile.fullName;
-
-  useEffect(() => {
-    setSelectedRecordId("");
-    setRecordSnapshot(null);
-    setRecordFailure(null);
-  }, [ownerUid]);
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -273,7 +265,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
     () => (records ?? []).filter(item => filter === "all" || item.type === filter),
     [records, filter],
   );
-  const selectedRecord = records?.find(item => item.id === selectedRecordId) ?? null;
+  const selectedRecordId = selectedRecord?.ownerUid === ownerUid ? selectedRecord.id : "";
   const chartRecords = filter === "all"
     ? []
     : filteredRecords.slice(0, 7).reverse();
@@ -393,7 +385,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
                     accessibilityState={{ selected: ownerUid === item.seniorUid }}
                     onPress={() => {
                       setChosenUid(item.seniorUid);
-                      setSelectedRecordId("");
+                      setSelectedRecord(null);
                     }}
                     style={[styles.personOption, ownerUid === item.seniorUid && styles.personOptionActive]}
                   >
@@ -567,7 +559,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
                               <Pressable
                                 accessibilityRole="button"
                                 accessibilityState={{ expanded }}
-                                onPress={() => setSelectedRecordId(expanded ? "" : record.id)}
+                                onPress={() => setSelectedRecord(expanded ? null : { ownerUid, id: record.id })}
                                 style={styles.historyPressable}
                               >
                                 <View style={styles.historyCopy}>
