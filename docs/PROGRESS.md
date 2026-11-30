@@ -121,3 +121,17 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Windows checks and explicit approval to publish the Phase 05 Rules to medicare-ai-cf804.
 - [ ] Physical iPhone acceptance: live confirmation, multi-caregiver isolation, notifications in foreground/background/closed Expo Go, logout cancellation, voice and audio.
 - Optional notes remain supported in the data layer; current confirmation UI uses an empty note. Notification plan is bounded; local delivery and synchronization while the app is closed are not guaranteed. No merge before owner acceptance.
+
+
+## Phase 08 — Health Monitoring (in progress)
+
+- Started on feature/phase-08-health-monitoring from the latest main commit d03dff4; Phase 07 remains isolated on feature/phase-07-ai-assistant and is not merged or modified.
+- Added local-only Git ignore rules for scripts/voice/.venv/ and scripts/voice/certs/; the private key and local certificates are not committed.
+- Added package-lock.json and pushed the branch checkpoint 1a8b330. Baseline checks on Windows: TypeScript PASS, ESLint PASS, unit tests 18/18 PASS, Expo Doctor 20/20 PASS.
+- npm audit --omit=dev reports 3 Moderate transitive minimatch advisories through Expo fingerprint tooling. npm audit fix --force proposes a breaking downgrade to Expo SDK 52 and was deliberately not run.
+- Phase 08 data/security foundation: elderlyProfiles/{uid}/healthRecords/{recordId}; six self-reported measurement types; owner-only create/update, connected-caregiver read while the connection remains active, and deletion denied.
+- Firestore Rules changes are branch-only and have not been deployed. Rule tests are added but must be executed before any deployment.
+- [ ] Run TypeScript, ESLint, unit tests, Firestore Rules tests and Expo Doctor after pulling the implementation commit to Windows.
+- [ ] Complete the iPhone Expo Go UI acceptance tests for entry, history, chart and caregiver read-only access.
+- [ ] Owner approval is required before deploying the Phase 08 Firestore Rules to staging.
+- [ ] Do not merge Phase 08 into main; Phase 09 performs overall integration.

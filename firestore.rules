@@ -212,6 +212,86 @@ service cloud.firestore {
       return hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid);
     }
 
+    function hasExactHealthRecordFields(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'type', 'value', 'secondaryValue', 'unit', 'measuredAt',
+          'note', 'createdByUid', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'type', 'value', 'secondaryValue', 'unit', 'measuredAt',
+          'note', 'createdByUid', 'updatedByUid', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function hasValidHealthRecordData(uid, data) {
+      return hasExactHealthRecordFields(data)
+        && data.ownerUid == uid
+        && data.type is string
+        && data.type in ['bloodPressure', 'heartRate', 'bloodGlucose', 'weight', 'temperature', 'oxygenSaturation']
+        && (data.value is int || data.value is float)
+        && data.measuredAt is timestamp
+        && data.measuredAt <= request.time
+        && data.note is string && data.note.size() <= 500
+        && data.createdByUid is string
+        && data.updatedByUid is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (
+          (data.type == 'bloodPressure'
+            && data.unit == 'mmHg'
+            && data.value >= 1 && data.value <= 350
+            && (data.secondaryValue is int || data.secondaryValue is float)
+            && data.secondaryValue >= 1 && data.secondaryValue <= 250
+            && data.value > data.secondaryValue)
+          || (data.type == 'heartRate'
+            && data.unit == 'lần/phút'
+            && data.value is int && data.value >= 1 && data.value <= 300
+            && data.secondaryValue == null)
+          || (data.type == 'bloodGlucose'
+            && data.unit == 'mmol/L'
+            && data.value > 0 && data.value <= 100
+            && data.secondaryValue == null)
+          || (data.type == 'weight'
+            && data.unit == 'kg'
+            && data.value > 0 && data.value <= 1000
+            && data.secondaryValue == null)
+          || (data.type == 'temperature'
+            && data.unit == '°C'
+            && data.value > 0 && data.value <= 60
+            && data.secondaryValue == null)
+          || (data.type == 'oxygenSaturation'
+            && data.unit == '%'
+            && data.value is int && data.value >= 0 && data.value <= 100
+            && data.secondaryValue == null)
+        );
+    }
+
+    function isValidHealthRecordCreate(uid) {
+      let data = request.resource.data;
+      return hasValidElderlyProfile(uid)
+        && hasValidHealthRecordData(uid, data)
+        && data.createdByUid == request.auth.uid
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidHealthRecordUpdate(uid) {
+      let data = request.resource.data;
+      return hasValidElderlyProfile(uid)
+        && hasValidHealthRecordData(uid, data)
+        && resource.data.ownerUid == uid
+        && data.ownerUid == resource.data.ownerUid
+        && data.createdByUid == resource.data.createdByUid
+        && data.createdAt == resource.data.createdAt
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt == request.time
+        && data.diff(resource.data).affectedKeys().hasOnly([
+          'type', 'value', 'secondaryValue', 'unit', 'measuredAt', 'note',
+          'updatedByUid', 'updatedAt'
+        ]);
+    }
+
     function isValidPrescriptionCreate(uid, prescriptionId) {
       let data = request.resource.data;
       return (hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid))
@@ -1235,6 +1315,16 @@ service cloud.firestore {
     // verification and explicit grant/revocation workflows are approved.
     match /elderlyProfiles/{uid}/legalRepresentativeAuthorizations/{authorizationId} {
       allow read, write: if false;
+    }
+
+    // Phase 08: owner-managed health records. Connected caregivers can read
+    // while the connection is active; only the elderly owner can create or edit.
+    // History is immutable with respect to deletion.
+    match /elderlyProfiles/{uid}/healthRecords/{recordId} {
+      allow get, list: if canAccessMedicationProfile(uid);
+      allow create: if isValidHealthRecordCreate(uid);
+      allow update: if isValidHealthRecordUpdate(uid);
+      allow delete: if false;
     }
 
     // M3.3: schedules use the same elderly-owner boundary as medications.
