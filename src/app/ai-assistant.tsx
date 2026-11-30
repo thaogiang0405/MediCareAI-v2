@@ -22,7 +22,7 @@ function timestampMs(){return Date.now();}
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
 type CallPhase = "idle"|"listening"|"transcribing"|"thinking"|"speaking";
-const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, ios: { ...(RecordingPresets.HIGH_QUALITY.ios ?? {}), isMeteringEnabled: true } };
+const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 const CALL_MONITOR_ROTATE_MS = 75_000;
 const CALL_TURN_MAX_MS = 20_000;
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
