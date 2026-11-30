@@ -81,6 +81,7 @@ function safeConversationReply(value) {
   return reply;
 }
 async function callOllama(messages,options,signal) {
+  const requestStarted=Date.now();
   const upstream=await fetch(OLLAMA_URL+"/api/chat",{
     method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({model:MODEL,stream:false,keep_alive:MODEL_KEEP_ALIVE,messages,options}),
@@ -89,6 +90,17 @@ async function callOllama(messages,options,signal) {
   if(!upstream.ok) throw new Error("local-model-unavailable");
   const data=await upstream.json();
   modelReady = true;
+  const wallMs=Date.now()-requestStarted;
+  const ms=value=>Number.isFinite(value)?(value/1_000_000).toFixed(0)+"ms":"n/a";
+  console.log(
+    "[MediCare latency] Ollama: "
+    + "wall="+wallMs+"ms, "
+    + "model="+ms(data.total_duration)+", "
+    + "load="+ms(data.load_duration)+", "
+    + "prompt="+ms(data.prompt_eval_duration)+", "
+    + "generation="+ms(data.eval_duration)+", "
+    + "outputTokens="+(Number.isFinite(data.eval_count)?data.eval_count:"n/a")
+  );
   return typeof data?.message?.content==="string"?data.message.content.trim():"";
 }
 async function warmModel() {
