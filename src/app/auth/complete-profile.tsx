@@ -24,6 +24,7 @@ type RoleCardProps = {
   selected: boolean;
   narrow: boolean;
   compact: boolean;
+  busy: boolean;
   onPress: () => void;
 };
 
@@ -56,6 +57,7 @@ function RoleCard({
   selected,
   narrow,
   compact,
+  busy,
   onPress,
 }: RoleCardProps) {
   return (
@@ -64,7 +66,7 @@ function RoleCard({
       accessibilityLabel={title}
       accessibilityHint={description}
       accessibilityState={{ selected }}
-      disabled={false}
+      disabled={busy}
       onPress={onPress}
       android_ripple={{ color: "#DCEFED" }}
       style={({ pressed }) => [
@@ -189,6 +191,7 @@ export default function Complete() {
                   selected={role === "senior"}
                   narrow={narrow}
                   compact={compact}
+                  busy={busy}
                   onPress={() => setRole("senior")}
                 />
 
@@ -199,6 +202,7 @@ export default function Complete() {
                   selected={role === "family"}
                   narrow={narrow}
                   compact={compact}
+                  busy={busy}
                   onPress={() => setRole("family")}
                 />
               </View>
