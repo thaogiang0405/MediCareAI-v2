@@ -3,13 +3,15 @@
 ## User experience
 
 - The user installs/opens MediCare and starts a voice call from the assistant screen.
-- The app records short M4A segments in the foreground. On iOS, audio metering detects speech and ends a segment after approximately 1.8 seconds of silence; each segment is capped at 20 seconds.
-- The app sends audio to the Windows laptop over HTTPS. faster-whisper transcribes Vietnamese locally on CPU (small, int8).
+- The app records only while the assistant screen is active. During normal listening, iOS audio metering ends a user turn after approximately 1.8 seconds of silence; each user turn is capped at 20 seconds.
+- While MediCare speaks, the microphone remains active in a temporary local recording. Call audio is routed through the iPhone earpiece to reduce speaker echo. Three consecutive loud metering samples trigger best-effort barge-in: TTS stops, and the app keeps a 450 ms look-back so the first syllable is less likely to be cut off.
+- If the user does not interrupt, the temporary monitoring recording is deleted locally when TTS finishes and is never uploaded. Monitoring segments rotate every 75 seconds. If the user interrupts, the app sends the recording to the Windows laptop over HTTPS; the server skips the pre-interruption portion before transcription. Raw uploads are capped at 100 seconds and 6 MB.
+- faster-whisper transcribes Vietnamese locally on CPU (small, int8).
 - The transcript is passed through the MediCare policy layer. Emergency, clinical, medication, personal-data and app-data requests are handled locally in the app; they are not forwarded as free-form chat to Qwen.
 - Safe everyday conversation is sent to the Qwen model running on this same laptop over the trusted LAN. Only the last six safe conversational turns are sent for context. No Firebase records, Firebase tokens, medication data, credentials or raw audio are sent to Ollama.
 - The app reads the reply aloud with the phone's Vietnamese system voice, then automatically listens for the next turn. The user can interrupt the reply or end the call at any time.
 - The call runs only while the assistant screen is active. There is no background recording. Two consecutive segments with no recognized speech end the call automatically.
-- Audio files are deleted from the app cache and laptop temporary directory after transcription. Conversation history is kept only in the current screen's memory and is cleared when the conversation is reset or the screen is left.
+- Audio files are deleted from the app cache after local discard or transcription, and from the laptop temporary directory after transcription. Conversation history is kept only in the current screen's memory and is cleared when the conversation is reset or the screen is left.
 
 ## Windows setup
 
