@@ -95,6 +95,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     return voiceLoadPromise.current;
   },[]);
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
+  const meterDiagnostics=useRef({samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,aboveSpeech:0,belowSpeech:0,nextLogAt:1000});
   const callTurnStartedAt=useRef<number|null>(null);
   const bargeInDetector=useRef(createBargeInDetector());
   const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
@@ -164,6 +165,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current){try{await recorder.stop();}catch{}await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       if(monitorSpeech&&!assistantSpeakingRef.current)monitorSpeech=false;
       recorder.record();
+      if(forCall&&!monitorSpeech)meterDiagnostics.current={samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,aboveSpeech:0,belowSpeech:0,nextLogAt:1000};
       recordingRef.current=true;setRecording(true);monitoringSpeechRef.current=monitorSpeech;
       interruptStartMsRef.current=null;bargeInDetector.current.reset();
       if(forCall){
@@ -175,6 +177,17 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
           try{status=recorder.getStatus();}catch{return;}
           const elapsed=status.durationMillis;
           const meter=status.metering;
+          if(!monitoringSpeechRef.current){
+            const stats=meterDiagnostics.current;
+            if(typeof meter==="number"&&Number.isFinite(meter)){
+              stats.samples++;stats.min=Math.min(stats.min,meter);stats.max=Math.max(stats.max,meter);
+              if(meter>-42)stats.aboveSpeech++;else stats.belowSpeech++;
+            }else stats.missing++;
+            if(__DEV__&&Number.isFinite(elapsed)&&elapsed>=stats.nextLogAt){
+              stats.nextLogAt=elapsed+1000;
+              console.info("[MediCare VAD] t="+(elapsed/1000).toFixed(1)+"s meter="+(typeof meter==="number"&&Number.isFinite(meter)?meter.toFixed(1)+"dB":"missing")+" samples="+stats.samples+" missing="+stats.missing+" silence="+silenceDurationMs.current+"ms");
+            }
+          }
           if(monitoringSpeechRef.current){
             if(typeof meter==="number"&&bargeInDetector.current.push(meter)){
               monitoringSpeechRef.current=false;
@@ -223,6 +236,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const ticket=voiceVersion.current;
     if(autoSend&&callActiveRef.current)callTurnStartedAt.current=timestampMs();
     const trimStartMs=interruptStartMsRef.current??0;
+    if(__DEV__&&autoSend){
+      const stats=meterDiagnostics.current;
+      console.info("[MediCare VAD] final samples="+stats.samples+" missing="+stats.missing+" min="+(Number.isFinite(stats.min)?stats.min.toFixed(1)+"dB":"n/a")+" max="+(Number.isFinite(stats.max)?stats.max.toFixed(1)+"dB":"n/a")+" aboveSpeech="+stats.aboveSpeech+" belowSpeech="+stats.belowSpeech+" finalSilence="+silenceDurationMs.current+"ms");
+    }
     interruptStartMsRef.current=null;monitoringSpeechRef.current=false;bargeInDetector.current.reset();
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
