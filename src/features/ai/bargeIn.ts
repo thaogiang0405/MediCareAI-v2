@@ -1,6 +1,6 @@
-export const BARGE_IN_THRESHOLD_DB = -36;
-export const BARGE_IN_REQUIRED_SAMPLES = 3;
-export const BARGE_IN_LOOKBACK_MS = 450;
+export const BARGE_IN_THRESHOLD_DB = -28;
+export const BARGE_IN_REQUIRED_SAMPLES = 5;
+export const BARGE_IN_LOOKBACK_MS = 1500;
 
 export type BargeInDetector = {
   push(meteringDb: number | undefined): boolean;
