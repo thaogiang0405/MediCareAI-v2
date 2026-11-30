@@ -15,6 +15,7 @@ import { readAssistantData, type AssistantScope } from "@/features/ai/data";
 import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversation, sendAssistantTopic } from "@/features/ai/assistant";
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
 import { createBargeInDetector, getBargeInStartMs } from "@/features/ai/bargeIn";
+import { shouldFinalizeSpeechTurn } from "@/features/ai/speechEndpoint";
 
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
 type CallPhase = "idle"|"listening"|"transcribing"|"thinking"|"speaking";
@@ -173,7 +174,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
             if(meter>-42){speechDetected.current=true;silenceDurationMs.current=0;}
             else if(speechDetected.current&&elapsed>900){
               silenceDurationMs.current+=250;
-              if(silenceDurationMs.current>=1800)void stopRecording(true);
+              if(shouldFinalizeSpeechTurn(speechDetected.current,silenceDurationMs.current))void stopRecording(true);
             }
           }
           if(interruptStartMsRef.current===null&&elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
