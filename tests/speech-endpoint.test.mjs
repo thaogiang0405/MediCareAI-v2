@@ -45,6 +45,15 @@ test("detects clear speech after two sustained samples above the adaptive thresh
   assert.equal(state.silenceDurationMs, 0);
 });
 
+test("detects a quieter voice that is still clearly above the calibrated room noise", () => {
+  const detector = createSpeechEndpointDetector();
+  calibrateQuietRoom(detector, -32);
+  detector.push(-27);
+  const state = detector.push(-27);
+  assert.equal(state.speechStarted, true);
+  assert.equal(state.speechDetected, true);
+});
+
 test("finalizes after one second of room noise following speech", () => {
   const detector = createSpeechEndpointDetector();
   calibrateQuietRoom(detector, -32);
