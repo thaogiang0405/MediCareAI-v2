@@ -29,13 +29,39 @@ const EMPTY: MedicationDraft = {
   frequency: 1, intakeTimes: ["08:00"], directionsText: "", startDate: "", endDate: "", notes: "",
 };
 
-export default function MedicationPanel() {
+export type MedicationPanelView = "medications" | "updates";
+
+export default function MedicationPanel({
+  compact = false,
+  view = "medications",
+}: {
+  compact?: boolean;
+  view?: MedicationPanelView;
+} = {}) {
   const { user, profile } = useAuth();
   if (!user || !profile) return null;
-  return <MedicationContent key={user.uid} user={user} profile={profile} />;
+  return (
+    <MedicationContent
+      key={user.uid}
+      user={user}
+      profile={profile}
+      compact={compact}
+      view={view}
+    />
+  );
 }
 
-function MedicationContent({ user, profile }: { user: User; profile: Profile }) {
+function MedicationContent({
+  user,
+  profile,
+  compact,
+  view,
+}: {
+  user: User;
+  profile: Profile;
+  compact: boolean;
+  view: MedicationPanelView;
+}) {
   const family = profile.role === "family";
   const router = useRouter();
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
@@ -185,6 +211,7 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
     [medications, tab],
   );
   const activeCount = (medications ?? []).filter(item => item.status === "active").length;
+  const pendingRequestCount = requests?.filter(item => item.status === "pending").length ?? null;
 
   function openCreate() {
     setEditorOwner(scope);
@@ -383,12 +410,30 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
     <View style={styles.panel}>
       <View style={styles.heading}>
         <View style={styles.flex}>
-          <Text style={styles.title}>{family ? "Quản lý thuốc người thân" : "Thuốc của tôi"}</Text>
-          <Text style={styles.subtitle}>{family
-            ? "Bạn có thể xem thuốc, ghi nhận đã uống và gửi đề xuất. Chỉ người cao tuổi quyết định thay đổi danh sách thuốc."
-            : "Bạn quyết định và quản lý danh sách thuốc của mình. Người chăm sóc chỉ có thể gửi đề xuất."}</Text>
+          <Text style={styles.title}>
+            {family
+              ? "Quản lý thuốc người thân"
+              : compact && view === "updates"
+                ? "Thông tin từ người thân"
+                : "Thuốc của tôi"}
+          </Text>
+          <Text style={styles.subtitle}>
+            {family
+              ? "Bạn có thể xem thuốc, ghi nhận đã uống và gửi đề xuất. Chỉ người cao tuổi quyết định thay đổi danh sách thuốc."
+              : compact && view === "updates"
+                ? "Thông báo thuốc và đề xuất từ người chăm sóc đang kết nối."
+                : compact
+                  ? "Danh sách thuốc, ảnh đơn thuốc và lịch sử sử dụng."
+                  : "Bạn quyết định và quản lý danh sách thuốc của mình. Người chăm sóc chỉ có thể gửi đề xuất."}
+          </Text>
         </View>
-        <View style={styles.count}><Text style={styles.countText}>{isReady ? activeCount : "—"}</Text></View>
+        <View style={styles.count}>
+          <Text style={styles.countText}>
+            {compact && view === "updates"
+              ? pendingRequestCount === null ? "—" : pendingRequestCount
+              : isReady ? activeCount : "—"}
+          </Text>
+        </View>
       </View>
 
       {family && (
@@ -411,9 +456,15 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
 
       {isReady && (
         <>
-          {__DEV__ && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc (thử nghiệm)</Text></Pressable>}
-          <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>
-          {!!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
+          {(!compact || view === "medications") && (
+            <>
+              {__DEV__ && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc (thử nghiệm)</Text></Pressable>}
+              <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>
+              {!!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
+            </>
+          )}
+          {(!compact || view === "updates") && (
+            <>
           <View style={styles.requestPanel}>
             <Text style={styles.requestHeading}>Thông báo thuốc</Text>
             <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
@@ -472,6 +523,10 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
                   );
                 })}
           </View>
+            </>
+          )}
+          {(!compact || view === "medications") && (
+            <>
           {!!intakeError && <Text style={styles.error}>{intakeError}</Text>}
           <View style={styles.requestPanel}>
             <Text style={styles.requestHeading}>Lịch sử ghi nhận uống thuốc</Text>
@@ -490,6 +545,10 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
                   </View>
                 ))}
           </View>
+            </>
+          )}
+          {(!compact || view === "medications") && (
+            <>
           <View style={styles.tabs}>
             <Pressable onPress={() => setTab("active")} style={[styles.tab, tab === "active" && styles.tabActive]}>
               <Text style={[styles.tabText, tab === "active" && styles.tabTextActive]}>Đang sử dụng ({activeCount})</Text>
@@ -560,6 +619,8 @@ function MedicationContent({ user, profile }: { user: User; profile: Profile }) 
             </View>
           ))}
           <Pressable style={styles.primaryButton} onPress={openCreate}><Text style={styles.primaryText}>{family ? "＋  Đề xuất thêm thuốc" : "＋  Thêm thuốc"}</Text></Pressable>
+            </>
+          )}
         </>
       )}
 
