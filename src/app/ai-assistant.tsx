@@ -303,7 +303,26 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
   }
   useEffect(()=>{clearRef.current=clear;});
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;version.current++;voiceVersion.current++;controller.current?.abort();voiceController.current?.abort();if(recordingTimer.current)clearTimeout(recordingTimer.current);if(meterTimer.current)clearInterval(meterTimer.current);if(callRestartTimer.current)clearTimeout(callRestartTimer.current);if(recordingRef.current){recordingRef.current=false;void recorder.stop().then(async()=>{const uri=recorder.uri;if(uri){try{new File(uri).delete();}catch{}}try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}).catch(()=>{});}speechVersion.current++;void Speech.stop().catch(()=>{});};},[recorder]);
+  useEffect(()=>{
+    const versionRef=version,voiceVersionRef=voiceVersion,speechVersionRef=speechVersion;
+    alive.current=true;
+    return()=>{
+      alive.current=false;versionRef.current++;voiceVersionRef.current++;
+      controller.current?.abort();voiceController.current?.abort();
+      if(recordingTimer.current)clearTimeout(recordingTimer.current);
+      if(meterTimer.current)clearInterval(meterTimer.current);
+      if(callRestartTimer.current)clearTimeout(callRestartTimer.current);
+      if(recordingRef.current){
+        recordingRef.current=false;
+        void recorder.stop().then(async()=>{
+          const uri=recorder.uri;
+          if(uri){try{new File(uri).delete();}catch{}}
+          try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
+        }).catch(()=>{});
+      }
+      speechVersionRef.current++;void Speech.stop().catch(()=>{});
+    };
+  },[recorder]);
   useFocusEffect(useCallback(()=>()=>{clearRef.current();},[]));
   useEffect(()=>{
     const listener=AppState.addEventListener("change",state=>{if(state!=="active")clearRef.current();});
