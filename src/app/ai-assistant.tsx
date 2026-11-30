@@ -16,7 +16,7 @@ import { readAssistantData, type AssistantScope } from "@/features/ai/data";
 import { assistantErrorMessage, getAssistantSetupError, sendAssistantConversation, sendAssistantTopic } from "@/features/ai/assistant";
 import { getVoiceSetupError, transcribeVoice, voiceErrorMessage } from "@/features/ai/voice";
 import { createBargeInDetector, getBargeInStartMs } from "@/features/ai/bargeIn";
-import { shouldFinalizeSpeechTurn } from "@/features/ai/speechEndpoint";
+import { createSpeechEndpointDetector } from "@/features/ai/speechEndpoint";
 
 function timestampMs(){return Date.now();}
 
@@ -95,7 +95,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     return voiceLoadPromise.current;
   },[]);
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
-  const meterDiagnostics=useRef({samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,aboveSpeech:0,belowSpeech:0,nextLogAt:1000});
+  const meterDiagnostics=useRef({samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,speechSamples:0,silenceSamples:0,nextLogAt:1000});
+  const speechEndpoint=useRef(createSpeechEndpointDetector());
   const callTurnStartedAt=useRef<number|null>(null);
   const bargeInDetector=useRef(createBargeInDetector());
   const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
@@ -165,7 +166,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current){try{await recorder.stop();}catch{}await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       if(monitorSpeech&&!assistantSpeakingRef.current)monitorSpeech=false;
       recorder.record();
-      if(forCall&&!monitorSpeech)meterDiagnostics.current={samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,aboveSpeech:0,belowSpeech:0,nextLogAt:1000};
+      if(forCall&&!monitorSpeech){
+        meterDiagnostics.current={samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,speechSamples:0,silenceSamples:0,nextLogAt:1000};
+        speechEndpoint.current.reset();
+      }
       recordingRef.current=true;setRecording(true);monitoringSpeechRef.current=monitorSpeech;
       interruptStartMsRef.current=null;bargeInDetector.current.reset();
       if(forCall){
@@ -185,13 +189,14 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
             }else stats.missing++;
             if(__DEV__&&Number.isFinite(elapsed)&&elapsed>=stats.nextLogAt){
               stats.nextLogAt=elapsed+1000;
-              console.info("[MediCare VAD] t="+(elapsed/1000).toFixed(1)+"s meter="+(typeof meter==="number"&&Number.isFinite(meter)?meter.toFixed(1)+"dB":"missing")+" samples="+stats.samples+" missing="+stats.missing+" silence="+silenceDurationMs.current+"ms");
+              console.info("[MediCare VAD] t="+(elapsed/1000).toFixed(1)+"s meter="+(typeof meter==="number"&&Number.isFinite(meter)?meter.toFixed(1)+"dB":"missing")+" floor="+endpoint.noiseFloorDb.toFixed(1)+"dB start>="+endpoint.startThresholdDb.toFixed(1)+"dB end<"+endpoint.endThresholdDb.toFixed(1)+"dB speech="+endpoint.speechDetected+" silence="+endpoint.silenceDurationMs+"ms");
             }
           }
           if(monitoringSpeechRef.current){
             if(typeof meter==="number"&&bargeInDetector.current.push(meter)){
               monitoringSpeechRef.current=false;
               speechDetected.current=true;
+              speechEndpoint.current.markSpeechDetected();
               interruptStartMsRef.current=getBargeInStartMs(elapsed);
               silenceDurationMs.current=0;
               if(recordingTimer.current)clearTimeout(recordingTimer.current);
@@ -203,13 +208,14 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
             if(elapsed>=CALL_MONITOR_ROTATE_MS)void rotateSpeechMonitor();
             return;
           }
-          if(typeof meter==="number"){
-            if(meter>-42){speechDetected.current=true;silenceDurationMs.current=0;}
-            else if(speechDetected.current&&elapsed>900){
-              silenceDurationMs.current+=250;
-              if(shouldFinalizeSpeechTurn(speechDetected.current,silenceDurationMs.current))void stopRecording(true);
-            }
+          const endpoint=speechEndpoint.current.push(meter);
+          speechDetected.current=endpoint.speechDetected;
+          silenceDurationMs.current=endpoint.silenceDurationMs;
+          if(typeof meter==="number"&&Number.isFinite(meter)){
+            if(endpoint.speechDetected&&meter>=endpoint.startThresholdDb)meterDiagnostics.current.speechSamples++;
+            if(endpoint.speechDetected&&meter<endpoint.endThresholdDb)meterDiagnostics.current.silenceSamples++;
           }
+          if(endpoint.shouldFinalize)void stopRecording(true);
           if(interruptStartMsRef.current===null&&elapsed>=CALL_TURN_MAX_MS)void stopRecording(true);
         },250);
       }
@@ -238,7 +244,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const trimStartMs=interruptStartMsRef.current??0;
     if(__DEV__&&autoSend){
       const stats=meterDiagnostics.current;
-      console.info("[MediCare VAD] final samples="+stats.samples+" missing="+stats.missing+" min="+(Number.isFinite(stats.min)?stats.min.toFixed(1)+"dB":"n/a")+" max="+(Number.isFinite(stats.max)?stats.max.toFixed(1)+"dB":"n/a")+" aboveSpeech="+stats.aboveSpeech+" belowSpeech="+stats.belowSpeech+" finalSilence="+silenceDurationMs.current+"ms");
+      console.info("[MediCare VAD] final samples="+stats.samples+" missing="+stats.missing+" min="+(Number.isFinite(stats.min)?stats.min.toFixed(1)+"dB":"n/a")+" max="+(Number.isFinite(stats.max)?stats.max.toFixed(1)+"dB":"n/a")+" speechSamples="+stats.speechSamples+" silenceSamples="+stats.silenceSamples+" finalSilence="+silenceDurationMs.current+"ms");
     }
     interruptStartMsRef.current=null;monitoringSpeechRef.current=false;bargeInDetector.current.reset();
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
@@ -310,6 +316,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       let elapsed=0;
       try{elapsed=recorder.getStatus().durationMillis;}catch{}
       monitoringSpeechRef.current=false;speechDetected.current=true;
+      speechEndpoint.current.markSpeechDetected();
       interruptStartMsRef.current=getBargeInStartMs(elapsed);
       silenceDurationMs.current=0;
       if(recordingTimer.current)clearTimeout(recordingTimer.current);
