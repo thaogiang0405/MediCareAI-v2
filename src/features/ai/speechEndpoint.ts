@@ -4,8 +4,8 @@ export const SPEECH_NOISE_CALIBRATION_MS = 1000;
 export const SPEECH_NOISE_FLOOR_INITIAL_DB = -36;
 export const SPEECH_START_MIN_DB = -28;
 export const SPEECH_END_MIN_DB = -30;
-export const SPEECH_START_MARGIN_DB = 7;
-export const SPEECH_END_MARGIN_DB = 6;
+export const SPEECH_START_MARGIN_DB = 5.5;
+export const SPEECH_END_MARGIN_DB = 5;
 export const SPEECH_NOISE_CALIBRATION_MAX_DB = -18;
 
 export type SpeechEndpointState = {
