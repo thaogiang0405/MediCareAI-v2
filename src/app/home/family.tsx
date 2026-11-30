@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
@@ -17,7 +17,7 @@ const features = [
   {
     symbol: "♡",
     title: "Sức khỏe",
-    description: "Theo dõi chỉ số sức khỏe.",
+    description: "Xem chỉ số, lịch sử và biểu đồ của người thân.",
   },
   {
     symbol: "◷",
@@ -67,18 +67,34 @@ export default function FamilyHomeScreen() {
         </View>
 
         <View style={styles.featureGrid}>
-          {features.map((feature) => (
-            <View key={feature.title} style={styles.featureCard}>
-              <View style={styles.iconCircle}>
-                <Text style={styles.iconText}>{feature.symbol}</Text>
-              </View>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureDescription}>{feature.description}</Text>
-              <View style={styles.comingSoonBadge}>
-                <Text style={styles.comingSoonText}>Sắp ra mắt</Text>
-              </View>
-            </View>
-          ))}
+          {features.map((feature) => {
+            const content = (
+              <>
+                <View style={styles.iconCircle}>
+                  <Text style={styles.iconText}>{feature.symbol}</Text>
+                </View>
+                <Text style={styles.featureTitle}>{feature.title}</Text>
+                <Text style={styles.featureDescription}>{feature.description}</Text>
+                <View style={styles.comingSoonBadge}>
+                  <Text style={styles.comingSoonText}>
+                    {feature.title === "Sức khỏe" ? "Mở theo dõi" : "Sắp ra mắt"}
+                  </Text>
+                </View>
+              </>
+            );
+            return feature.title === "Sức khỏe" ? (
+              <Pressable
+                key={feature.title}
+                accessibilityRole="button"
+                onPress={() => router.push("/health")}
+                style={styles.featureCard}
+              >
+                {content}
+              </Pressable>
+            ) : (
+              <View key={feature.title} style={styles.featureCard}>{content}</View>
+            );
+          })}
         </View>
 
         <Text onPress={() => router.push("/profile")} style={styles.link}>Hồ sơ cá nhân và đăng xuất</Text>

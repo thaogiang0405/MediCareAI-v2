@@ -212,3 +212,20 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - Local AI latency optimization: Ollama proxy now runs a short Qwen warm-up request before opening its HTTPS listener and requests a 15-minute keep-alive after activity (overridable with the non-public `MEDICARE_OLLAMA_KEEP_ALIVE` environment variable). Whisper now runs a short synthetic-silence inference warm-up before announcing server readiness. The app preloads and caches the Vietnamese iOS speech voice rather than querying the voice list on every reply. These changes target cold-start and repeated TTS setup overhead; actual end-to-end latency still needs measurement on the user's iPhone and laptop. No Firebase, medication, health-policy or barge-in thresholds were changed.
 
 - Voice turn endpoint refinement: reduced the post-speech silence threshold from 1.25 seconds to 1.0 second. With 250 ms microphone metering, expected endpointing is about 1.0–1.25 seconds after speech stops. Regression tests now verify pauses below 1 second remain open and the turn finalizes at 1 second. This saves roughly 250 ms but may split unusually long pauses between phrases; validate conversational naturalness on the physical iPhone before accepting the setting.
+
+## Phase 08 — Health Monitoring (in progress)
+
+- Started on feature/phase-08-health-monitoring from the latest main commit d03dff4; Phase 07 remains isolated on feature/phase-07-ai-assistant and is not merged or modified.
+- Added local-only Git ignore rules for scripts/voice/.venv/ and scripts/voice/certs/; the private key and local certificates are not committed.
+- Added package-lock.json and pushed the branch checkpoint 1a8b330. Baseline checks on Windows: TypeScript PASS, ESLint PASS, unit tests 18/18 PASS, Expo Doctor 20/20 PASS.
+- npm audit --omit=dev reports 3 Moderate transitive minimatch advisories through Expo fingerprint tooling. npm audit fix --force proposes a breaking downgrade to Expo SDK 52 and was deliberately not run.
+- Phase 08 data/security foundation: elderlyProfiles/{uid}/healthRecords/{recordId}; six self-reported measurement types; owner-only create/update, connected-caregiver read while the connection remains active, and deletion denied.
+- Firestore Rules changes are branch-only and have not been deployed. Rule tests are added but must be executed before any deployment.
+- [ ] Run TypeScript, ESLint, unit tests, Firestore Rules tests and Expo Doctor after pulling the implementation commit to Windows.
+- [ ] Complete the iPhone Expo Go UI acceptance tests for entry, history, chart and caregiver read-only access.
+- [ ] Owner approval is required before deploying the Phase 08 Firestore Rules to staging.
+- [ ] Do not merge Phase 08 into main; Phase 09 performs overall integration.
+
+- Follow-up review found and corrected a Firestore Rules test collection-reference construction bug and hardened metric-type validation against inherited object keys. These corrections still require test execution; no Rules deployment has occurred.
+
+- Phase 08 UI implementation started: added a dedicated health screen for senior owners and connected caregivers, with metric entry/editing, recent overview, filtered history and a lightweight trend chart. The screen uses the existing health Firestore service and connection listener; caregiver access remains read-only. Changes require local typecheck/lint/tests and iPhone validation. No Firebase Rules deployment.
