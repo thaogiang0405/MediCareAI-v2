@@ -23,7 +23,7 @@ PORT = int(os.environ.get("MEDICARE_VOICE_PORT", "8766"))
 MODEL_NAME = os.environ.get("MEDICARE_WHISPER_MODEL", "small")
 CPU_THREADS = max(2, min(6, (os.cpu_count() or 4) - 2))
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
-MAX_AUDIO_SECONDS = 45.0
+MAX_AUDIO_SECONDS = 100.0
 TOKEN = secrets.token_urlsafe(32)
 RATE_LIMIT = 8
 RATE_WINDOW = 60
@@ -262,7 +262,7 @@ def main() -> None:
     print(f"Model: {MODEL_NAME} · Vietnamese · CPU int8")
     print("Temporary token (put only in local .env; it changes on restart):")
     print(TOKEN)
-    print("HTTPS only · private LAN only · max 20 seconds · temporary audio deleted after processing.")
+    print("HTTPS only · private LAN only · max 100 seconds raw audio · temporary audio deleted after processing.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
