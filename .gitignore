@@ -9,3 +9,7 @@ web-build/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Local voice development files
+scripts/voice/.venv/
+scripts/voice/certs/
