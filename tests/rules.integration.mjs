@@ -977,7 +977,7 @@ test("Phase 08: owner creates and edits health records; connected caregiver is r
 test("Phase 08: health rules reject invalid schema, values, units and immutable-field changes", async () => {
   await seedUsers();
   const senior = db("s1");
-  const base = doc(senior, "elderlyProfiles", "s1", "healthRecords");
+  const base = collection(senior, "elderlyProfiles", "s1", "healthRecords");
 
   await assertFails(setDoc(doc(base, "invalid-pressure"), healthRecordData("s1", "s1", {
     value: 70,

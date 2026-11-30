@@ -135,3 +135,5 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Complete the iPhone Expo Go UI acceptance tests for entry, history, chart and caregiver read-only access.
 - [ ] Owner approval is required before deploying the Phase 08 Firestore Rules to staging.
 - [ ] Do not merge Phase 08 into main; Phase 09 performs overall integration.
+
+- Follow-up review found and corrected a Firestore Rules test collection-reference construction bug and hardened metric-type validation against inherited object keys. These corrections still require test execution; no Rules deployment has occurred.

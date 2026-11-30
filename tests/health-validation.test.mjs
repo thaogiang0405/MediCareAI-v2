@@ -80,3 +80,9 @@ test("empty note is allowed; long note and future measurement are rejected", () 
     measuredAt: new Date(now.getTime() + 120_000),
   }), now), null);
 });
+
+
+test("health validation rejects inherited object property names as metric types", () => {
+  assert.notEqual(validateHealthRecordDraft(validDraft({ type: "toString" }), now), null);
+  assert.notEqual(validateHealthRecordDraft(validDraft({ type: "constructor" }), now), null);
+});

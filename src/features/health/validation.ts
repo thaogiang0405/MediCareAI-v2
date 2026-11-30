@@ -61,7 +61,9 @@ export function validateHealthRecordDraft(
   draft: HealthRecordDraft,
   now: Date = new Date(),
 ): string | null {
-  if (!draft || !(draft.type in HEALTH_METRICS)) return "Vui lòng chọn loại chỉ số.";
+  if (!draft || !Object.prototype.hasOwnProperty.call(HEALTH_METRICS, draft.type)) {
+    return "Vui lòng chọn loại chỉ số.";
+  }
   if (typeof draft.value !== "number" || !Number.isFinite(draft.value)) {
     return "Vui lòng nhập giá trị đo hợp lệ.";
   }
