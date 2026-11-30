@@ -76,11 +76,27 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
   const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0),clearRef=useRef<()=>void>(()=>{});
+  const vietnameseVoiceId=useRef<string|null>(null),voiceLoadPromise=useRef<Promise<string|null>|null>(null);
+  const loadVietnameseVoice=useCallback(()=>{
+    if(vietnameseVoiceId.current)return Promise.resolve(vietnameseVoiceId.current);
+    if(!voiceLoadPromise.current){
+      voiceLoadPromise.current=Speech.getAvailableVoicesAsync().then(voices=>{
+        const voice=voices.find(item=>item.language.toLowerCase().startsWith("vi"));
+        if(voice)vietnameseVoiceId.current=voice.identifier;
+        return voice?.identifier??null;
+      }).catch(()=>null).then(identifier=>{
+        if(!identifier)voiceLoadPromise.current=null;
+        return identifier;
+      });
+    }
+    return voiceLoadPromise.current;
+  },[]);
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
   const bargeInDetector=useRef(createBargeInDetector());
   const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
   const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false),assistantSpeakingRef=useRef(false);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
+  useEffect(()=>{void loadVietnameseVoice();},[loadVietnameseVoice]);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
@@ -360,15 +376,14 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     void (async()=>{
       try{
         await Speech.stop();
-        const voices=await Speech.getAvailableVoicesAsync();
+        const voiceId=await loadVietnameseVoice();
         if(!alive.current||ticket!==speechVersion.current)return;
-        const voice=voices.find(v=>v.language.toLowerCase().startsWith("vi"));
-        if(!voice){setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");finish();return;}
+        if(!voiceId){setError("Thiết bị chưa có giọng tiếng Việt. Kiểm tra cài đặt giọng nói.");finish();return;}
         const chunks=text.match(/[\s\S]{1,1000}/g)??[];
         const next=(i:number)=>{
           if(!alive.current||ticket!==speechVersion.current)return;
           if(i>=chunks.length){finish();return;}
-          Speech.speak(chunks[i],{language:"vi-VN",voice:voice.identifier,rate:0.87,onDone:()=>next(i+1),onStopped:finish,onError:()=>{setError("Không thể đọc câu trả lời.");finish();}});
+          Speech.speak(chunks[i],{language:"vi-VN",voice:voiceId,rate:0.87,onDone:()=>next(i+1),onStopped:finish,onError:()=>{setError("Không thể đọc câu trả lời.");finish();}});
         };
         next(0);
       }catch{if(alive.current&&ticket===speechVersion.current){setError("Không thể đọc câu trả lời.");finish();}}
