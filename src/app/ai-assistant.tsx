@@ -19,7 +19,7 @@ import { createBargeInDetector, getBargeInStartMs } from "@/features/ai/bargeIn"
 type Connection = { id:string; seniorUid:string; seniorDisplayName:string };
 type CallPhase = "idle"|"listening"|"transcribing"|"thinking"|"speaking";
 const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, ios: { ...(RecordingPresets.HIGH_QUALITY.ios ?? {}), isMeteringEnabled: true } };
-const CALL_MONITOR_ROTATE_MS = 17_000;
+const CALL_MONITOR_ROTATE_MS = 75_000;
 const CALL_TURN_MAX_MS = 20_000;
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
 const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
@@ -78,6 +78,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   const callActiveRef=useRef(false),speechDetected=useRef(false),silenceDurationMs=useRef(0),noSpeechCount=useRef(0);
   const bargeInDetector=useRef(createBargeInDetector());
   const monitoringSpeechRef=useRef(false),interruptStartMsRef=useRef<number|null>(null);
+  const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false),assistantSpeakingRef=useRef(false);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   const discardVoice=useCallback(async()=>{
     voiceVersion.current++;
@@ -85,7 +86,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     if(callRestartTimer.current){clearTimeout(callRestartTimer.current);callRestartTimer.current=null;}
     voiceController.current?.abort();voiceController.current=null;
-    monitoringSpeechRef.current=false;interruptStartMsRef.current=null;bargeInDetector.current.reset();
+    monitoringSpeechRef.current=false;interruptStartMsRef.current=null;assistantSpeakingRef.current=false;bargeInDetector.current.reset();
     if(recordingRef.current){
       recordingRef.current=false;
       try{await recorder.stop();}catch{}
@@ -99,6 +100,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
   async function discardCurrentRecording(restoreAudioMode=true){
     if(!recordingRef.current)return;
     recordingRef.current=false;monitoringSpeechRef.current=false;interruptStartMsRef.current=null;
+    recordingTransitionRef.current=true;
     if(recordingTimer.current){clearTimeout(recordingTimer.current);recordingTimer.current=null;}
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     setRecording(false);
@@ -106,11 +108,12 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const uri=recorder.uri;
     if(uri){try{new File(uri).delete();}catch{}}
     if(restoreAudioMode){try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}}
+    recordingTransitionRef.current=false;
   }
   async function rotateSpeechMonitor(){
     if(!callActiveRef.current||!recordingRef.current||!monitoringSpeechRef.current)return;
     await discardCurrentRecording(false);
-    if(callActiveRef.current)await startRecording(true,true);
+    if(callActiveRef.current)await startRecording(true,assistantSpeakingRef.current);
   }
   async function resumeListeningAfterSpeech(){
     if(!callActiveRef.current)return;
@@ -119,7 +122,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     if(callActiveRef.current&&!recordingRef.current&&!transcribingRef.current)await startRecording(true);
   }
   async function startRecording(forCall=false,monitorSpeech=false){
-    if(lock.current||transcribingRef.current||recordingRef.current||(forCall&&!callActiveRef.current))return;
+    if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||recordingTransitionRef.current||(forCall&&!callActiveRef.current))return;
+    startingRecordingRef.current=true;
     const ticket=++voiceVersion.current;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
@@ -137,6 +141,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(ticket!==voiceVersion.current||!alive.current){await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
       await recorder.prepareToRecordAsync();
       if(ticket!==voiceVersion.current||!alive.current){try{await recorder.stop();}catch{}await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});return;}
+      if(monitorSpeech&&!assistantSpeakingRef.current)monitorSpeech=false;
       recorder.record();
       recordingRef.current=true;setRecording(true);monitoringSpeechRef.current=monitorSpeech;
       interruptStartMsRef.current=null;bargeInDetector.current.reset();
@@ -186,8 +191,10 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
       if(ticket===voiceVersion.current&&alive.current){
         setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
-        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+        if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
       }
+    }finally{
+      startingRecordingRef.current=false;
     }
   }
   async function stopRecording(autoSend=false){
@@ -244,7 +251,7 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       }
     }
   }
-  const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
+  const stopSpeech=useCallback(()=>{assistantSpeakingRef.current=false;speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
   async function startCall(){
     if(callActiveRef.current)return;
     const setup=getAssistantSetupError()??getVoiceSetupError();
@@ -330,9 +337,13 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
       if(isCurrent()){lock.current=false;controller.current=null;setBusy(false);}
       if(fromCall&&callActiveRef.current&&spokenReply){
         setCallPhase("speaking");
+        assistantSpeakingRef.current=true;
         await startRecording(true,true);
         if(callActiveRef.current&&monitoringSpeechRef.current){
           speakText(spokenReply,null,()=>{void resumeListeningAfterSpeech();});
+        }else if(callActiveRef.current&&!recordingRef.current&&!transcribingRef.current){
+          assistantSpeakingRef.current=false;
+          await startRecording(true);
         }
       }
     }
@@ -343,8 +354,8 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
   function speakText(text:string,messageId:number|null,onDone?:()=>void){
-    stopSpeech();const ticket=++speechVersion.current;setSpeaking(messageId??-1);
-    const finish=()=>{if(alive.current&&ticket===speechVersion.current){setSpeaking(null);onDone?.();}};
+    stopSpeech();assistantSpeakingRef.current=true;const ticket=++speechVersion.current;setSpeaking(messageId??-1);
+    const finish=()=>{if(alive.current&&ticket===speechVersion.current){assistantSpeakingRef.current=false;setSpeaking(null);onDone?.();}};
     void (async()=>{
       try{
         await Speech.stop();
