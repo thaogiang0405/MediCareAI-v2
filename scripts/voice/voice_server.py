@@ -198,8 +198,14 @@ class VoiceHandler(BaseHTTPRequestHandler):
             return
 
         temp_path: str | None = None
+        request_started = time.perf_counter()
+        audio_read_at = request_started
+        decode_finished_at = request_started
+        transcribe_started_at = request_started
+        transcribe_finished_at = request_started
         try:
             audio = self.rfile.read(length)
+            audio_read_at = time.perf_counter()
             if len(audio) != length:
                 send_json(self, 400, {"error": "incomplete-audio"})
                 return
@@ -215,6 +221,7 @@ class VoiceHandler(BaseHTTPRequestHandler):
                         send_json(self, 422, {"error": "invalid-audio"})
                         return
                     duration = container.duration / 1_000_000
+                decode_finished_at = time.perf_counter()
             except Exception:
                 send_json(self, 422, {"error": "invalid-audio"})
                 return
@@ -253,8 +260,10 @@ class VoiceHandler(BaseHTTPRequestHandler):
                     options["clip_timestamps"] = f"{trim_start:.2f}"
                 else:
                     options["vad_filter"] = True
+                transcribe_started_at = time.perf_counter()
                 segments, _info = MODEL.transcribe(temp_path, **options)
                 completed = list(segments)
+                transcribe_finished_at = time.perf_counter()
                 spoken = [segment.text.strip() for segment in completed
                           if segment.text.strip() and segment.no_speech_prob < 0.65]
                 transcript = " ".join(spoken).strip()
@@ -266,6 +275,15 @@ class VoiceHandler(BaseHTTPRequestHandler):
                 send_json(self, 422, {"error": "no-speech"})
                 return
             transcript = transcript[:600].rstrip()
+            print(
+                "[MediCare latency] Whisper request: "
+                f"upload/read={(audio_read_at - request_started) * 1000:.0f}ms, "
+                f"audio-decode={(decode_finished_at - audio_read_at) * 1000:.0f}ms, "
+                f"inference={(transcribe_finished_at - transcribe_started_at) * 1000:.0f}ms, "
+                f"total={(transcribe_finished_at - request_started) * 1000:.0f}ms, "
+                f"audio={duration:.1f}s, bytes={length}",
+                flush=True,
+            )
             send_json(self, 200, {
                 "ok": True,
                 "text": transcript,
