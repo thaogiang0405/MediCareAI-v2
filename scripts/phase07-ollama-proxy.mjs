@@ -88,6 +88,7 @@ async function callOllama(messages,options,signal) {
   });
   if(!upstream.ok) throw new Error("local-model-unavailable");
   const data=await upstream.json();
+  modelReady = true;
   return typeof data?.message?.content==="string"?data.message.content.trim():"";
 }
 async function warmModel() {
