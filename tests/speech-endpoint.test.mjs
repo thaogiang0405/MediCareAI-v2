@@ -15,8 +15,8 @@ test("keeps listening during pauses shorter than the endpoint threshold", () => 
   }
 });
 
-test("finalizes after 1.25 seconds of silence following speech", () => {
-  assert.equal(SPEECH_END_SILENCE_MS, 1250);
+test("finalizes after 1 second of silence following speech", () => {
+  assert.equal(SPEECH_END_SILENCE_MS, 1000);
   assert.equal(shouldFinalizeSpeechTurn(true, 1250), true);
 });
 
