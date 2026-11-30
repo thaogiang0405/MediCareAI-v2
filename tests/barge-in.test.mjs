@@ -8,7 +8,7 @@ import {
 
 test("barge-in requires sustained clear speech-level audio", () => {
   const detector = createBargeInDetector();
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     assert.equal(detector.push(BARGE_IN_THRESHOLD_DB + 1), false);
   }
   assert.equal(detector.push(BARGE_IN_THRESHOLD_DB + 1), true);
@@ -22,6 +22,7 @@ test("brief bumps and quiet room noise do not trigger barge-in", () => {
   assert.equal(detector.push(-29), false);
   assert.equal(detector.push(-30), false);
   assert.equal(detector.push(-29), false);
+  assert.equal(detector.push(-27), false);
   assert.equal(detector.push(-27), false);
   assert.equal(detector.push(-27), false);
   assert.equal(detector.push(-27), false);
