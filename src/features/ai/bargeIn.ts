@@ -1,5 +1,5 @@
 export const BARGE_IN_THRESHOLD_DB = -28;
-export const BARGE_IN_REQUIRED_SAMPLES = 5;
+export const BARGE_IN_REQUIRED_SAMPLES = 6;
 export const BARGE_IN_LOOKBACK_MS = 1500;
 
 export type BargeInDetector = {
