@@ -1,4 +1,4 @@
-export const SPEECH_END_SILENCE_MS = 1250;
+export const SPEECH_END_SILENCE_MS = 1000;
 
 export function shouldFinalizeSpeechTurn(
   speechDetected: boolean,
