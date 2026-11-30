@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import math
 import os
 import secrets
 import ssl
@@ -22,7 +23,7 @@ PORT = int(os.environ.get("MEDICARE_VOICE_PORT", "8766"))
 MODEL_NAME = os.environ.get("MEDICARE_WHISPER_MODEL", "small")
 CPU_THREADS = max(2, min(6, (os.cpu_count() or 4) - 2))
 MAX_AUDIO_BYTES = 6 * 1024 * 1024
-MAX_AUDIO_SECONDS = 20.0
+MAX_AUDIO_SECONDS = 45.0
 TOKEN = secrets.token_urlsafe(32)
 RATE_LIMIT = 8
 RATE_WINDOW = 60
@@ -189,17 +190,33 @@ class VoiceHandler(BaseHTTPRequestHandler):
                 return
 
             try:
-                segments, _info = MODEL.transcribe(
-                    temp_path,
-                    language="vi",
-                    beam_size=3,
-                    vad_filter=True,
-                    condition_on_previous_text=False,
-                    no_speech_threshold=0.6,
-                    log_prob_threshold=-1.0,
-                    compression_ratio_threshold=2.4,
-                    temperature=0.0,
-                )
+                trim_start = float(self.headers.get("X-Audio-Start-Seconds", "0"))
+            except ValueError:
+                send_json(self, 400, {"error": "invalid-audio-start"})
+                return
+            if not math.isfinite(trim_start) or trim_start < 0:
+                send_json(self, 400, {"error": "invalid-audio-start"})
+                return
+            if trim_start > 0 and duration - trim_start < 0.35:
+                send_json(self, 422, {"error": "no-speech"})
+                return
+
+            try:
+                options = {
+                    "language": "vi",
+                    "beam_size": 3,
+                    "condition_on_previous_text": False,
+                    "no_speech_threshold": 0.6,
+                    "log_prob_threshold": -1.0,
+                    "compression_ratio_threshold": 2.4,
+                    "temperature": 0.0,
+                }
+                if trim_start > 0:
+                    # Ignore the portion containing MediCare's own spoken reply.
+                    options["clip_timestamps"] = f"{trim_start:.2f}"
+                else:
+                    options["vad_filter"] = True
+                segments, _info = MODEL.transcribe(temp_path, **options)
                 completed = list(segments)
                 spoken = [segment.text.strip() for segment in completed
                           if segment.text.strip() and segment.no_speech_prob < 0.65]
