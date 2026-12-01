@@ -58,14 +58,14 @@ export default function SeniorHomeScreen() {
 
         <View style={styles.featureGrid}>
           <QuickAction
-            symbol="✚"
+            symbol="💊"
             title="Thuốc của tôi"
             description="Danh sách thuốc và ảnh đơn thuốc."
             expanded={activePanel === "medications"}
             onPress={() => togglePanel("medications")}
           />
           <QuickAction
-            symbol="♡"
+            symbol="💓"
             title="Theo dõi sức khỏe"
             description="Ghi nhận chỉ số và xem lịch sử."
             onPress={() => router.push("/health")}
@@ -77,7 +77,7 @@ export default function SeniorHomeScreen() {
             onPress={() => router.push("/ai-assistant")}
           />
           <QuickAction
-            symbol="⌂"
+            symbol="👥"
             title="Người thân"
             description="Xem và quản lý kết nối gia đình."
             expanded={activePanel === "connections"}
@@ -87,7 +87,7 @@ export default function SeniorHomeScreen() {
 
         <QuickAction
           wide
-          symbol="♡"
+          symbol="🔔"
           title="Thông tin từ người thân"
           description="Xem thông báo thuốc và đề xuất cần bạn xem xét."
           expanded={activePanel === "updates"}
