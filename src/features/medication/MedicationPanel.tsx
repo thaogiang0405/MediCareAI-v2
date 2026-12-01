@@ -630,7 +630,7 @@ function MedicationContent({
               {seniorPage && <View style={{alignSelf:"flex-start"}}><Text style={[styles.status,styles.seniorStatus, item.status === "active" ? styles.statusActive : styles.statusInactive]}>{item.status === "active" ? "Đang dùng" : "Đã ngừng"}</Text></View>}
               <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>{seniorPage ? "Liều mỗi lần" : "Liều dùng"}: {item.dosage} {item.dosageUnit}</Text>
               <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>Giờ uống: {item.intakeTimes.length ? item.intakeTimes.join(" · ") : "Chưa thiết lập"}</Text>
-              {seniorPage && !detailOpen ? <Pressable accessibilityRole="button" style={styles.seniorAction} onPress={() => onDetailChange?.(item.id)><View style={styles.inlineAction}><Text style={styles.seniorActionText}>Xem chi tiết</Text><ChevronRight size={20} color={colors.primary}/></View></Pressable> : <>
+              {seniorPage && !detailOpen ? <Pressable accessibilityRole="button" style={styles.seniorAction} onPress={() => onDetailChange?.(item.id)}><View style={styles.inlineAction}><Text style={styles.seniorActionText}>Xem chi tiết</Text><ChevronRight size={20} color={colors.primary}/></View></Pressable> : <>
               {!!item.directionsText && <Text style={styles.detail}>Hướng dẫn: {item.directionsText}</Text>}
               {!!item.startDate && <Text style={styles.detail}>Bắt đầu: {item.startDate}{item.endDate ? "  •  Kết thúc: " + item.endDate : ""}</Text>}
               {!!item.notes && <Text style={styles.detail}>Ghi chú: {item.notes}</Text>}
