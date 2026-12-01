@@ -1,0 +1,123 @@
+name: Resolve Lucide dashboard icons
+
+on:
+  push:
+    branches:
+      - feature/ui-ux-redesign
+    paths:
+      - .github/workflows/resolve-lucide-icons.yml
+
+permissions:
+  contents: write
+
+jobs:
+  install-and-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout UI branch
+        uses: actions/checkout@v7
+        with:
+          ref: feature/ui-ux-redesign
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Lucide and Expo-compatible SVG
+        run: |
+          npm install --save-exact lucide-react-native@1.84.0 --no-audit --no-fund
+          npx expo install react-native-svg
+
+      - name: Replace dashboard emoji with Lucide vector icons
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const file = "src/app/home/senior.tsx";
+          let source = fs.readFileSync(file, "utf8");
+
+          function replaceExactlyOnce(before, after) {
+            const count = source.split(before).length - 1;
+            if (count !== 1) {
+              throw new Error(`Expected exactly one occurrence of: ${before}; found ${count}`);
+            }
+            source = source.replace(before, after);
+          }
+
+          replaceExactlyOnce(
+            'import { useState } from "react";',
+            'import { useState } from "react";\nimport { Bell, HeartPulse, Pill, Sparkles, Users } from "lucide-react-native";'
+          );
+
+          replaceExactlyOnce('symbol="💊"', "icon={Pill}");
+          replaceExactlyOnce('symbol="💓"', "icon={HeartPulse}");
+          replaceExactlyOnce('symbol="✦"', "icon={Sparkles}");
+          replaceExactlyOnce('symbol="👥"', "icon={Users}");
+          replaceExactlyOnce('symbol="🔔"', "icon={Bell}");
+
+          replaceExactlyOnce(
+            "  symbol,\n  title,",
+            "  icon: Icon,\n  title,"
+          );
+          replaceExactlyOnce(
+            "  symbol: string;",
+            "  icon: typeof Pill;"
+          );
+
+          const iconText = '<Text style={styles.iconText}>{symbol}</Text>';
+          const iconTextCount = source.split(iconText).length - 1;
+          if (iconTextCount !== 2) {
+            throw new Error(`Expected two icon text renderers; found ${iconTextCount}`);
+          }
+          source = source.replaceAll(
+            iconText,
+            '<Icon size={21} color={colors.primary} strokeWidth={2} />'
+          );
+
+          const iconTextStyle = `  iconText: {
+            color: colors.primary,
+            fontSize: 21,
+            fontWeight: "800",
+          },
+`;
+          if (!source.includes(iconTextStyle)) {
+            throw new Error("Could not find the existing iconText style to remove.");
+          }
+          source = source.replace(iconTextStyle, "");
+
+          for (const emoji of ["💊", "💓", "✦", "👥", "🔔"]) {
+            if (source.includes(emoji)) {
+              throw new Error(`Emoji remains in Dashboard source: ${emoji}`);
+            }
+          }
+
+          if (
+            !source.includes("width: 38,") ||
+            !source.includes("height: 38,") ||
+            !source.includes("backgroundColor: colors.soft,")
+          ) {
+            throw new Error("Existing icon tile dimensions/background changed unexpectedly.");
+          }
+
+          fs.writeFileSync(file, source);
+          NODE
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Commit dependency lock and Dashboard icon update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/resolve-lucide-icons.yml
+          git add package.json package-lock.json src/app/home/senior.tsx
+          git commit -m "Use Lucide vector icons on senior dashboard"
+          git push origin HEAD:feature/ui-ux-redesign
