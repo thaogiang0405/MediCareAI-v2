@@ -34,7 +34,7 @@ export default function ScheduleHomeCard() {
   return (
     <View style={styles.card}>
       <View style={styles.heading}>
-        <Text style={styles.title}>Lịch uống thuốc hôm nay</Text>
+        <Text style={styles.title}>Lịch uống thuốc</Text>
         <View style={styles.todayBadge}>
           <Text style={styles.todayText}>HÔM NAY</Text>
         </View>
