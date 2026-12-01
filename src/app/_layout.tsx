@@ -23,6 +23,7 @@ function Routes() {
     </Stack.Protected>
     <Stack.Protected guard={session.status === "ready" && session.profile?.role === "senior"}>
       <Stack.Screen name="home/senior"/>
+      <Stack.Screen name="my-medications"/>
     </Stack.Protected>
     <Stack.Protected guard={session.status === "ready" && session.profile?.role === "family"}>
       <Stack.Screen name="home/family"/>

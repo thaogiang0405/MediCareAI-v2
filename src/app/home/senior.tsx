@@ -9,7 +9,7 @@ import SeniorConnectionPanel from "@/features/connection/SeniorConnectionPanel";
 import MedicationPanel from "@/features/medication/MedicationPanel";
 import ScheduleHomeCard from "@/features/medication/ScheduleHomeCard";
 
-type DashboardPanel = "medications" | "updates" | "connections" | null;
+type DashboardPanel = "updates" | "connections" | null;
 
 export default function SeniorHomeScreen() {
   const router = useRouter();
@@ -62,8 +62,7 @@ export default function SeniorHomeScreen() {
             icon={Pill}
             title="Thuốc của tôi"
             description="Danh sách thuốc và ảnh đơn thuốc."
-            expanded={activePanel === "medications"}
-            onPress={() => togglePanel("medications")}
+            onPress={() => router.push("/my-medications")}
           />
           <QuickAction
             icon={HeartPulse}
@@ -95,9 +94,6 @@ export default function SeniorHomeScreen() {
           onPress={() => togglePanel("updates")}
         />
 
-        {activePanel === "medications" && (
-          <MedicationPanel compact view="medications" />
-        )}
         {activePanel === "updates" && (
           <MedicationPanel compact view="updates" />
         )}
