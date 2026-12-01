@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
@@ -9,7 +9,7 @@ import { colors } from "@/theme";
 
 export default function MyMedicationsScreen() {
   const router = useRouter();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const { user, profile } = useAuth();
   const [detailId, setDetailId] = useState<string | null>(null);
   const offset = useRef(0);
