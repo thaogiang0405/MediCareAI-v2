@@ -3,12 +3,13 @@ import {
   ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
-import { Pill, ChevronRight, ChevronLeft, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
+import { Pill, ChevronRight, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
 import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
+import SeniorMedicationDetail from "./SeniorMedicationDetail";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
 import {
   createMedicationRequest, deleteMedication, medicationErrorMessage,
@@ -36,11 +37,13 @@ export type MedicationPanelView = "medications" | "updates";
 export default function MedicationPanel({
   compact = false,
   view = "medications",
+  detailId = null,
   onDetailChange,
 }: {
   compact?: boolean;
   view?: MedicationPanelView;
-  onDetailChange?: () => void;
+  detailId?: string | null;
+  onDetailChange?: (id: string | null) => void;
 } = {}) {
   const { user, profile } = useAuth();
   if (!user || !profile) return null;
@@ -51,6 +54,7 @@ export default function MedicationPanel({
       profile={profile}
       compact={compact}
       view={view}
+      detailId={detailId}
       onDetailChange={onDetailChange}
     />
   );
@@ -61,17 +65,18 @@ function MedicationContent({
   profile,
   compact,
   view,
+  detailId,
   onDetailChange,
 }: {
   user: User;
   profile: Profile;
   compact: boolean;
   view: MedicationPanelView;
-  onDetailChange?: () => void;
+  detailId: string | null;
+  onDetailChange?: (id: string | null) => void;
 }) {
   const family = profile.role === "family";
   const seniorPage = !family && compact && view === "medications";
-  const [detailId, setDetailId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [formError, setFormError] = useState("");
   const savedTimes = useRef<string[]>([]);
@@ -325,7 +330,7 @@ function MedicationContent({
           } else {
             await stopMedication(user, profile, selectedSeniorUid, item);
             setTab("inactive");
-            if (seniorPage) setDetailId(null);
+            if (seniorPage) onDetailChange?.(null);
           }
         }, family
           ? "Đã gửi đề xuất ngừng thuốc và thông báo cho gia đình."
@@ -345,7 +350,7 @@ function MedicationContent({
           onPress: () => void perform(async () => {
             await reactivateMedication(user, profile, selectedSeniorUid, item);
             setTab("active");
-            if (seniorPage) setDetailId(null);
+            if (seniorPage) onDetailChange?.(null);
             if (closeEditor) setEditor(false);
           }, "Đã khôi phục thuốc và gửi thông báo cho người chăm sóc."),
         },
@@ -366,7 +371,7 @@ function MedicationContent({
         onPress: () => void perform(
           () => family
             ? createMedicationRequest(user, profile, selectedSeniorUid, "delete", item.id, item.name, null, "Đề xuất xóa thuốc.")
-            : deleteMedication(user, profile, selectedSeniorUid, item).then(() => { if (seniorPage) setDetailId(null); }),
+            : deleteMedication(user, profile, selectedSeniorUid, item).then(() => { if (seniorPage) onDetailChange?.(null); }),
           family ? "Đã gửi đề xuất xóa thuốc và thông báo cho gia đình." : "Đã chuyển thuốc vào mục đã xóa.",
         ),
       },
@@ -431,12 +436,13 @@ function MedicationContent({
   }
 
   const isReady = !!selectedSeniorUid && medications !== null && !loadError;
-  const detailItem = seniorPage && detailId ? visible.find(item => item.id === detailId) : undefined;
-  const detailOpen = !!detailItem;
+  const detailOpen = seniorPage && detailId !== null;
+  const detailItem = detailOpen ? medications?.find(item => item.id === detailId && item.status !== "deleted") : undefined;
+  const detailPrescription = detailItem ? prescriptions?.find(record => record.linkedMedicationIds.includes(detailItem.id)) : undefined;
 
   return (
     <View style={[styles.panel, seniorPage && styles.standalonePanel]}>
-      {detailOpen ? <Pressable accessibilityRole="button" style={styles.seniorAction} onPress={() => {setDetailId(null);onDetailChange?.();}}><View style={styles.inlineAction}><ChevronLeft size={20} color={colors.primary}/><Text style={styles.seniorActionText}>Danh sách thuốc</Text></View></Pressable> : <View style={[styles.heading, seniorPage && styles.overview]}>
+      {!detailOpen && <View style={[styles.heading, seniorPage && styles.overview]}>
         <View style={styles.flex}>
           <Text style={styles.title}>
             {family
@@ -488,7 +494,7 @@ function MedicationContent({
             <>
               {!seniorPage && __DEV__ && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc (thử nghiệm)</Text></Pressable>}
               {!seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>}
-              {!!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
+              {!detailOpen && !!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
             </>
           )}
           {(!compact || view === "updates") && (
@@ -577,7 +583,25 @@ function MedicationContent({
           </>}
             </>
           )}
-          {(!compact || view === "medications") && (
+          {detailOpen && (detailItem ? <SeniorMedicationDetail
+            key={detailItem.id}
+            item={detailItem}
+            busy={busy}
+            notifications={notifications}
+            notificationError={notificationError}
+            intakeLogs={intakeLogs}
+            intakeError={intakeError}
+            prescriptionError={prescriptionError}
+            prescriptionsLoading={prescriptions === null}
+            imageBusy={!!sourceImageLoading && sourceImageLoading.scope === scope}
+            onOpenPrescription={detailPrescription ? () => void openSourceImage(detailPrescription, detailItem.name) : undefined}
+            onSchedule={openSchedule}
+            onEdit={() => openEdit(detailItem)}
+            onStop={() => confirmStop(detailItem)}
+            onReactivate={() => confirmReactivate(detailItem)}
+            onDelete={() => confirmDelete(detailItem)}
+          /> : <Text style={styles.empty}>Thuốc không còn trong danh sách hiện tại.</Text>)}
+          {(!compact || view === "medications") && !detailOpen && (
             <>
           {seniorPage && !detailOpen && <>
             <Pressable accessibilityRole="button" disabled={busy} style={styles.primaryButton} onPress={openCreate}><View style={styles.inlineAction}><Plus size={20} color={colors.white}/><Text style={styles.primaryText}>Thêm thuốc</Text></View></Pressable>
@@ -593,7 +617,7 @@ function MedicationContent({
           </View>}
           {visible.length === 0 ? (
             <Text style={styles.empty}>{tab === "active" ? "Chưa có thuốc nào. Hãy thêm thuốc đầu tiên." : "Chưa có thuốc nào đã ngừng sử dụng."}</Text>
-          ) : (detailItem ? [detailItem] : visible).map(item => (
+          ) : visible.map(item => (
             <View key={item.id} style={[styles.medicationCard, seniorPage && styles.seniorCard]}>
               <View style={styles.medicationTop}>
                 {seniorPage && <View style={styles.medIcon}><Pill size={22} color={colors.primary} strokeWidth={2}/></View>}
@@ -606,12 +630,7 @@ function MedicationContent({
               {seniorPage && <View style={{alignSelf:"flex-start"}}><Text style={[styles.status,styles.seniorStatus, item.status === "active" ? styles.statusActive : styles.statusInactive]}>{item.status === "active" ? "Đang dùng" : "Đã ngừng"}</Text></View>}
               <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>{seniorPage ? "Liều mỗi lần" : "Liều dùng"}: {item.dosage} {item.dosageUnit}</Text>
               <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>Giờ uống: {item.intakeTimes.length ? item.intakeTimes.join(" · ") : "Chưa thiết lập"}</Text>
-              {seniorPage && !detailOpen ? <Pressable accessibilityRole="button" style={styles.seniorAction} onPress={() => {setDetailId(item.id);onDetailChange?.();}}><View style={styles.inlineAction}><Text style={styles.seniorActionText}>Xem chi tiết</Text><ChevronRight size={20} color={colors.primary}/></View></Pressable> : <>
-              {seniorPage && <>
-                <Text style={styles.detail}>Dạng thuốc: {MEDICATION_FORMS.find(form => form.value === item.dosageForm)?.label ?? "Khác"}</Text>
-                <Text style={styles.detail}>Số lần: {item.frequency} lần/ngày</Text>
-                {!!item.endDate && !item.startDate && <Text style={styles.detail}>Kết thúc: {item.endDate}</Text>}
-              </>}
+              {seniorPage && !detailOpen ? <Pressable accessibilityRole="button" style={styles.seniorAction} onPress={() => onDetailChange?.(item.id)><View style={styles.inlineAction}><Text style={styles.seniorActionText}>Xem chi tiết</Text><ChevronRight size={20} color={colors.primary}/></View></Pressable> : <>
               {!!item.directionsText && <Text style={styles.detail}>Hướng dẫn: {item.directionsText}</Text>}
               {!!item.startDate && <Text style={styles.detail}>Bắt đầu: {item.startDate}{item.endDate ? "  •  Kết thúc: " + item.endDate : ""}</Text>}
               {!!item.notes && <Text style={styles.detail}>Ghi chú: {item.notes}</Text>}
@@ -620,10 +639,6 @@ function MedicationContent({
                   event.medicationId === item.id
                   && (event.eventType === "medication_stopped" || event.eventType === "medication_reactivated")
                 );
-                if (seniorPage) {
-                  const events=notifications?.filter(event => event.medicationId===item.id && (event.eventType==="medication_stopped" || event.eventType==="medication_reactivated"));
-                  return <View style={styles.field}><Text style={styles.fieldLabel}>Lịch sử trạng thái</Text><Text style={styles.muted}>Trong 100 thông báo gần nhất.</Text>{notificationError ? <Text style={styles.error}>{notificationError}</Text> : !events ? <Text style={styles.muted}>Đang tải...</Text> : !events.length ? <Text style={styles.muted}>Chưa có sự kiện trong dữ liệu gần đây.</Text> : events.map(event=><Text key={event.id} style={styles.muted}>{event.eventType==="medication_stopped"?"Đã ngừng":"Đã sử dụng lại"} · {event.createdAt?.toDate().toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})??"Đang cập nhật"} · {event.actorName}</Text>)}</View>;
-                }
                 if (!latestStatusEvent) return null;
                 return <Text style={styles.muted}>
                   {latestStatusEvent.eventType === "medication_stopped" ? "Đã ngừng" : "Đã sử dụng lại"} ngày
@@ -633,7 +648,6 @@ function MedicationContent({
               })()}
               {(() => {
                 const latestLog = intakeLogs?.find(log => log.medicationId === item.id);
-                if (seniorPage && !latestLog) return <Text style={styles.muted}>{intakeError ? "Không tải được lịch sử ghi nhận." : intakeLogs===null ? "Đang tải ghi nhận..." : "Chưa có ghi nhận trong 30 lần gần nhất."}</Text>;
                 return latestLog ? <Text style={styles.muted}>
                   Ghi nhận gần nhất: {latestLog.takenAt?.toDate().toLocaleString("vi-VN") ?? "Đang cập nhật"}
                   {" · "}{latestLog.recordedByRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}
