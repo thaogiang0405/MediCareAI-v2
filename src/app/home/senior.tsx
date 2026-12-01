@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Bell, HeartPulse, Pill, Sparkles, Users } from "lucide-react-native";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -58,26 +59,26 @@ export default function SeniorHomeScreen() {
 
         <View style={styles.featureGrid}>
           <QuickAction
-            symbol="💊"
+            icon={Pill}
             title="Thuốc của tôi"
             description="Danh sách thuốc và ảnh đơn thuốc."
             expanded={activePanel === "medications"}
             onPress={() => togglePanel("medications")}
           />
           <QuickAction
-            symbol="💓"
+            icon={HeartPulse}
             title="Theo dõi sức khỏe"
             description="Ghi nhận chỉ số và xem lịch sử."
             onPress={() => router.push("/health")}
           />
           <QuickAction
-            symbol="✦"
+            icon={Sparkles}
             title="Trợ lý MediCare AI"
             description="Hỏi đáp và hỗ trợ sử dụng ứng dụng."
             onPress={() => router.push("/ai-assistant")}
           />
           <QuickAction
-            symbol="👥"
+            icon={Users}
             title="Người thân"
             description="Xem và quản lý kết nối gia đình."
             expanded={activePanel === "connections"}
@@ -87,7 +88,7 @@ export default function SeniorHomeScreen() {
 
         <QuickAction
           wide
-          symbol="🔔"
+          icon={Bell}
           title="Thông tin từ người thân"
           description="Xem thông báo thuốc và đề xuất cần bạn xem xét."
           expanded={activePanel === "updates"}
@@ -107,14 +108,14 @@ export default function SeniorHomeScreen() {
 }
 
 function QuickAction({
-  symbol,
+  icon: Icon,
   title,
   description,
   onPress,
   expanded = false,
   wide = false,
 }: {
-  symbol: string;
+  icon: typeof Pill;
   title: string;
   description: string;
   onPress: () => void;
@@ -138,7 +139,7 @@ function QuickAction({
       {wide ? (
         <>
           <View style={styles.iconCircle}>
-            <Text style={styles.iconText}>{symbol}</Text>
+            <Icon size={21} color={colors.primary} strokeWidth={2} />
           </View>
           <View style={styles.featureCopy}>
             <Text style={styles.featureTitle}>{title}</Text>
@@ -150,7 +151,7 @@ function QuickAction({
         <>
           <View style={styles.featureTop}>
             <View style={styles.iconCircle}>
-              <Text style={styles.iconText}>{symbol}</Text>
+              <Icon size={21} color={colors.primary} strokeWidth={2} />
             </View>
             <Text style={styles.featureArrow}>{expanded ? "⌃" : "›"}</Text>
           </View>
@@ -286,11 +287,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.soft,
     alignItems: "center",
     justifyContent: "center",
-  },
-  iconText: {
-    color: colors.primary,
-    fontSize: 21,
-    fontWeight: "800",
   },
   featureCopy: {
     flex: 1,
