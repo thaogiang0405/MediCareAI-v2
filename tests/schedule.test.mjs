@@ -19,6 +19,16 @@ test("distinct canonical IDs and explicit status",()=>{
   assert.equal(doseStatus(d,true,d.at),"Đã uống");
   assert.equal(doseStatus(d,false,d.at+3600000),"Quá giờ — chưa xác nhận");
 });
+test("status changes at the exact 60-minute boundaries",()=>{
+  const d=buildDoses([med],"2026-11-28")[0];
+  const hour=60*60*1000;
+  assert.equal(doseStatus(d,false,d.at-hour-1),"Chưa đến giờ");
+  assert.equal(doseStatus(d,false,d.at-hour),"Sắp đến giờ");
+  assert.equal(doseStatus(d,false,d.at-1),"Sắp đến giờ");
+  assert.equal(doseStatus(d,false,d.at),"Đến giờ uống");
+  assert.equal(doseStatus(d,false,d.at+hour-1),"Đến giờ uống");
+  assert.equal(doseStatus(d,false,d.at+hour),"Quá giờ — chưa xác nhận");
+});
 test("reminders are unique per slot, skip confirmations and respect end dates",()=>{
   const now=doseTime("2026-11-28","07:00");
   const plan=reminderPlan([med,{...med,id:"m2"}],new Set([doseId("m1","2026-11-28","08:00"),doseId("m2","2026-11-28","08:00")]),now);

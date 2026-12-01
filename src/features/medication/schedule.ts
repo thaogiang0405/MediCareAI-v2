@@ -77,8 +77,10 @@ export function buildDoses(medications: readonly ScheduleMedication[], date: str
 }
 export function doseStatus(dose: Dose, confirmed: boolean, now = Date.now()): string {
   if (confirmed) return "Đã uống";
+  const reminderWindow = 60 * 60 * 1000;
+  if (now < dose.at - reminderWindow) return "Chưa đến giờ";
   if (now < dose.at) return "Sắp đến giờ";
-  if (now < dose.at + 60 * 60 * 1000) return "Đến giờ uống";
+  if (now < dose.at + reminderWindow) return "Đến giờ uống";
   return "Quá giờ — chưa xác nhận";
 }
 

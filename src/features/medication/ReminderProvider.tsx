@@ -6,9 +6,10 @@ import { services } from "@/lib/firebase";
 import { reminderPlan } from "./schedule";
 import { useScheduleData,useToday } from "./useScheduleData";
 import { clearMedicationReminders,notificationPermission,reconcileMedicationReminders,supportsReminders } from "./reminders";
-type State={enabled:boolean;busy:boolean;message:string;supported:boolean;toggle:()=>Promise<void>};
-const Context=createContext<State>({enabled:false,busy:false,message:"",supported:false,toggle:async()=>{}});
+type State={enabled:boolean;busy:boolean;message:string;supported:boolean;lastSyncedAt:number|null;toggle:()=>Promise<void>};
+const Context=createContext<State>({enabled:false,busy:false,message:"",supported:false,lastSyncedAt:null,toggle:async()=>{}});
 const prefKey=(uid:string)=>"medicare-reminders:"+uid;
+const syncKey=(uid:string)=>"medicare-reminders-last-sync:"+uid;
 export function ReminderProvider({children}:{children:ReactNode}){
   const session=useAuth();
   const uid=session.status==="ready"&&session.profile?.role==="senior"?session.user?.uid??"":"";
@@ -17,6 +18,7 @@ export function ReminderProvider({children}:{children:ReactNode}){
   const {medications,logs}=useScheduleData(uid,today);
   const [pref,setPref]=useState<{uid:string;enabled:boolean}|null>(null);
   const [feedback,setFeedback]=useState<{uid:string;message:string}|null>(null);
+  const [lastSync,setLastSync]=useState<{uid:string;at:number}|null>(null);
   const [busy,setBusy]=useState(false);
   const [foreground,setForeground]=useState(0);
   const lock=useRef(false);
@@ -27,8 +29,12 @@ export function ReminderProvider({children}:{children:ReactNode}){
     let active=true;
     const valid=()=>active&&services?.auth.currentUser?.uid===uid;
     void reconcileMedicationReminders(uid,null,valid).catch(()=>{});
-    void AsyncStorage.getItem(prefKey(uid)).then(value=>{if(valid())setPref({uid,enabled:value==="true"});})
-      .catch(()=>{if(valid()){setPref({uid,enabled:false});setFeedback({uid,message:"Không đọc được cài đặt nhắc nhở."});}});
+    void AsyncStorage.multiGet([prefKey(uid),syncKey(uid)]).then(values=>{
+      if(!valid())return;
+      setPref({uid,enabled:values[0]?.[1]==="true"});
+      const timestamp=Number(values[1]?.[1]);
+      setLastSync(Number.isFinite(timestamp)&&timestamp>0?{uid,at:timestamp}:null);
+    }).catch(()=>{if(valid()){setPref({uid,enabled:false});setFeedback({uid,message:"Không đọc được cài đặt nhắc nhở."});}});
     return()=>{active=false;};
   },[uid,loading]);
   useEffect(()=>{
@@ -46,6 +52,10 @@ export function ReminderProvider({children}:{children:ReactNode}){
       if(!medications||!logs){report("Chưa đồng bộ lịch mới; nhắc nhở đã lập trước đó có thể chưa được cập nhật.");return;}
       const confirmed=new Set(logs.filter(l=>l.scheduledDate===today).map(l=>l.id));
       const count=await reconcileMedicationReminders(uid,reminderPlan(medications,confirmed),valid);
+      if(!valid())return;
+      const syncedAt=Date.now();
+      setLastSync({uid,at:syncedAt});
+      void AsyncStorage.setItem(syncKey(uid),String(syncedAt)).catch(()=>{});
       report("Đã đồng bộ "+count+" mốc nhắc sắp tới (tối đa 7 ngày, 48 mốc).");
     }
     void sync().catch(()=>report("Không thể đồng bộ nhắc nhở. Kiểm tra quyền và mở lại ứng dụng."));
@@ -66,6 +76,6 @@ export function ReminderProvider({children}:{children:ReactNode}){
     }catch{report("Không thể thay đổi nhắc nhở. Vui lòng thử lại.");}
     finally{lock.current=false;setBusy(false);}
   }
-  return <Context.Provider value={{enabled:enabled===true,busy:busy||enabled===null,message,supported:supportsReminders,toggle}}>{children}</Context.Provider>;
+  return <Context.Provider value={{enabled:enabled===true,busy:busy||enabled===null,message,supported:supportsReminders,lastSyncedAt:lastSync?.uid===uid?lastSync.at:null,toggle}}>{children}</Context.Provider>;
 }
 export function useReminderSettings(){return useContext(Context);}
