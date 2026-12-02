@@ -77,6 +77,7 @@ export default function OcrProbe() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [status, setStatus] = useState("");
+  const [ocrOutcome, setOcrOutcome] = useState<"idle" | "success" | "error">("idle");
   const [candidates, setCandidates] = useState<OcrCandidate[]>([]);
   const [selectedCandidateIndex, setSelectedCandidateIndex] = useState(0);
   const [alternativeResultsOpen, setAlternativeResultsOpen] = useState(false);
@@ -93,20 +94,22 @@ export default function OcrProbe() {
   const source = useMemo(() => job ? { html: probeHtml(job.image), baseUrl: "https://localhost/" } : null, [job]);
   const selectedCandidate = candidates[selectedCandidateIndex] ?? candidates[0] ?? null;
   const canSave = drafts.length > 0 && drafts.every((draft, index) => medicationValidationError(draft) === null && nameConfirmed[index] === true);
+  const canStartOcr = Boolean(user && profile && seniorUid && selected && !previewFailed);
+  const ocrButtonDisabled = !canStartOcr || !!job || picking || saving;
 
   useEffect(() => {
     if (!job) return;
     const timer = setTimeout(() => {
       if (activeJob.current !== job) return;
       activeJob.current = null;
-      setJob(null); setStatus("");
+      setJob(null); setStatus("Nhận diện chưa thành công"); setOcrOutcome("error");
       setError("Quá thời gian nhận diện. Kiểm tra Internet hoặc chọn ảnh rõ nét, dung lượng nhỏ hơn rồi thử lại.");
     }, MAX_OCR_MS);
     return () => clearTimeout(timer);
   }, [job]);
 
   function resetResult() {
-    resultScroll.current = false; setStatus("");
+    resultScroll.current = false; setStatus(""); setOcrOutcome("idle");
     setError(""); setCandidates([]); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false);
     setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setTimePickerTarget(null); setParseWarnings([]); setSaveError("");
   }
@@ -128,7 +131,7 @@ export default function OcrProbe() {
       const rendered = await context.renderAsync();
       const normalized = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.94, base64: true });
       if (!normalized.base64 || normalized.base64.length > MAX_BASE64_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(normalized.base64) || normalized.base64.length % 4 !== 0 || !normalized.uri || !Number.isInteger(normalized.width) || !Number.isInteger(normalized.height) || normalized.width < 1 || normalized.height < 1 || normalized.width > 2800 || normalized.height > 2800) {
-        resetResult(); setSelected(null); setError("Ảnh không hợp lệ hoặc quá lớn sau khi chuẩn hóa. Hãy thử ảnh khác."); return;
+        setError("Ảnh mới không hợp lệ hoặc quá lớn sau khi chuẩn hóa. Ảnh đang chọn trước đó vẫn được giữ; hãy thử ảnh khác."); return;
       }
       resetResult();
       setPreviewFailed(false);
@@ -155,7 +158,7 @@ export default function OcrProbe() {
   function fail(expected: Job) {
     if (activeJob.current !== expected) return;
     activeJob.current = null;
-    setJob(null); setStatus("");
+    setJob(null); setStatus("Nhận diện chưa thành công"); setOcrOutcome("error");
     setError("Không thể hoàn tất nhận diện. Kiểm tra Internet, chụp ảnh rõ nét hơn hoặc chọn ảnh khác rồi thử lại.");
   }
 
@@ -259,7 +262,7 @@ export default function OcrProbe() {
             <ChevronLeft size={23} color={colors.primaryDark} />
             <Text style={styles.backText}>Quay lại</Text>
           </Pressable>
-          <Text accessibilityRole="header" style={styles.title}>Nhập thuốc từ ảnh đơn thuốc</Text>
+          <Text accessibilityRole="header" style={styles.title}>Nhận diện đơn thuốc</Text>
         </View>
 
         <View style={styles.noticeCard}>
@@ -279,7 +282,7 @@ export default function OcrProbe() {
           ? <Text style={styles.warning}>Không xác định được hồ sơ nhận thuốc. Hãy quay lại Quản lý thuốc.</Text>
           : <View style={styles.profileCard}>
               <View style={styles.iconRow}><UserRound size={21} color={colors.primaryDark}/><Text style={styles.cardTitle}>{family ? "Hồ sơ người cao tuổi" : "Hồ sơ của bạn"}</Text></View>
-              <Text style={styles.body}>{family ? "Kết quả sẽ được gửi thành đề xuất để người cao tuổi duyệt." : "Bạn đang nhập thuốc vào hồ sơ của chính mình."}</Text>
+              <Text style={styles.body}>{family ? "Đơn thuốc sẽ được gửi vào hồ sơ người cao tuổi đang chọn để duyệt." : "Bạn đang nhập thuốc vào hồ sơ của chính mình."}</Text>
             </View>}
 
         <View style={styles.imageCard}>
@@ -295,7 +298,7 @@ export default function OcrProbe() {
           </View>}
           <View style={styles.pickActions}>
             <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(true)}>
-              <Camera size={22} color={colors.white}/><Text style={styles.pickText}>{selected ? "Chụp lại" : "Chụp ảnh"}</Text>
+              <Camera size={22} color={colors.white}/><Text style={styles.pickText}>{selected?.source === "camera" ? "Chụp lại" : "Chụp ảnh"}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(false)}>
               <ImagePlus size={22} color={colors.white}/><Text style={styles.pickText}>{selected ? "Đổi ảnh" : "Chọn ảnh"}</Text>
@@ -307,9 +310,11 @@ export default function OcrProbe() {
           </Pressable>}
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityState={{disabled:!selected || previewFailed || !user || !profile || !seniorUid || !!job || picking || saving,busy:!!job}} disabled={!selected || previewFailed || !user || !profile || !seniorUid || !!job || picking || saving} style={[styles.primary,styles.iconPrimary,(!selected || previewFailed || !user || !profile || !seniorUid || !!job || picking || saving)&&styles.disabled]} onPress={() => start()}>
-          {job ? <ActivityIndicator color={colors.white}/> : <ScanSearch size={23} color={colors.white}/>}
-          <Text style={styles.primaryText}>{job ? "Đang nhận diện..." : "Nhận diện đơn thuốc"}</Text>
+        <Pressable accessibilityRole="button" accessibilityState={{disabled:ocrButtonDisabled,busy:!!job || picking || saving}} disabled={ocrButtonDisabled} style={[styles.primary,styles.iconPrimary,!canStartOcr && styles.primaryDisabled]} onPress={() => start()}>
+          {job ? <ActivityIndicator color={colors.white}/> : <ScanSearch size={23} color={canStartOcr ? colors.white : colors.primaryDark}/>}
+          <Text style={[styles.primaryText,!canStartOcr && styles.primaryDisabledText]}>
+            {job ? "Đang nhận diện..." : ocrOutcome === "success" ? "Nhận diện lại đơn thuốc" : ocrOutcome === "error" ? "Thử lại nhận diện" : "Nhận diện đơn thuốc"}
+          </Text>
         </Pressable>
         <Text style={styles.ocrHint}>Bạn có thể kiểm tra và chỉnh sửa thông tin trước khi lưu.</Text>
         {job && source && <>
@@ -337,9 +342,13 @@ export default function OcrProbe() {
                     return typeof value.text === "string" && typeof value.confidence === "number";
                   }).slice(0, 4);
                   activeJob.current = null;
-                  if (!next.length || next.every((candidate: OcrCandidate) => !candidate.text.trim())) {setJob(null);setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại.");return;}
+                  if (!next.length || next.every((candidate: OcrCandidate) => !candidate.text.trim())) {
+                    setJob(null); setStatus("Chưa đọc được nội dung"); setOcrOutcome("error");
+                    setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại."); return;
+                  }
                   resultScroll.current = true;
-                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setParseWarnings([]); setJob(null);
+                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setParseWarnings([]);
+                  setStatus("Đã nhận diện xong"); setOcrOutcome("success"); setJob(null);
                 } else if (message.type === "error") fail(job);
               } catch { fail(job); }
             }}
@@ -348,6 +357,10 @@ export default function OcrProbe() {
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         {candidates.length > 0 && selectedCandidate && <View style={styles.empty} onLayout={event => {if(resultScroll.current){resultScroll.current=false;scroll.current?.scrollTo({y:event.nativeEvent.layout.y,animated:true});}}}>
           <Text accessibilityRole="header" style={styles.heading}>Kiểm tra nội dung đơn thuốc</Text>
+          {ocrOutcome === "success" && <View style={styles.successNotice}>
+            <Check size={18} color={colors.primaryDark}/>
+            <Text style={styles.successText}>{status}. Chưa lưu thuốc; hãy kiểm tra nội dung trước khi tiếp tục.</Text>
+          </View>}
           <Text style={styles.muted}>Vui lòng đối chiếu nội dung nhận diện với ảnh gốc. Nếu thông tin chưa rõ, hãy kiểm tra lại trên đơn thuốc hoặc bao bì.</Text>
           <Text style={styles.fieldLabel}>Nội dung đọc được từ ảnh</Text>
           <Text selectable style={styles.body}>{selectedCandidate.text.trim() || "Chưa đọc được nội dung từ ảnh."}</Text>
@@ -474,7 +487,7 @@ const styles = StyleSheet.create({
   noticeCard:{backgroundColor:"#FFF8E7",borderWidth:1,borderColor:"#F2D58B",borderRadius:15,padding:14,gap:10},
   noticeText:{color:"#80520F",fontSize:15,lineHeight:22},iconRow:{flexDirection:"row",alignItems:"center",gap:8},cardTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:"800",color:colors.text},
   privacyButton:{minHeight:48,flexDirection:"row",alignItems:"center",gap:8},linkText:{flex:1,minWidth:0,fontSize:15,fontWeight:"700",color:colors.primaryDark},
-  profileCard:{backgroundColor:colors.soft,borderRadius:14,padding:13,gap:6},
+  profileCard:{backgroundColor:colors.soft,borderRadius:14,padding:10,gap:4},
   imageCard:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:15,padding:14,gap:12},
   emptyImage:{minHeight:108,borderWidth:1,borderStyle:"dashed",borderColor:colors.border,borderRadius:12,backgroundColor:colors.background,padding:12,alignItems:"center",justifyContent:"center",gap:6},
   pickActions:{flexDirection:"row",flexWrap:"wrap",gap:10},pickButton:{flexGrow:1,flexBasis:120,minHeight:54,backgroundColor:colors.primaryDark,borderRadius:12,padding:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},pickText:{flexShrink:1,color:colors.white,fontSize:16,fontWeight:"700",textAlign:"center"},
@@ -492,9 +505,13 @@ const styles = StyleSheet.create({
   secondary: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, minHeight: 46, justifyContent: "center", alignItems: "center" },
   secondaryText: { fontSize: 15, color: colors.primary, fontWeight: "700" },
   primary: { backgroundColor: colors.primaryDark, borderRadius: 12, minHeight: 54, alignItems: "center", justifyContent: "center", padding: 12 },
+  primaryDisabled: { backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.border },
   primaryText: { flexShrink:1, color: "white", fontSize: 16, fontWeight: "700", textAlign: "center" },
+  primaryDisabledText: { color: colors.primaryDark },
   preview: { width: "100%", height: 320, backgroundColor: colors.background, borderRadius: 12 },
   empty: { backgroundColor: "white", borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, gap: 10 },
+  successNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 10, backgroundColor: colors.soft },
+  successText: { flex: 1, color: colors.primaryDark, fontSize: 14, lineHeight: 20, fontWeight: "700" },
   alternativeResults: { gap: 8, paddingTop: 4 },
   alternativeToggle: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.soft },
   alternativeToggleText: { flex: 1, color: colors.primaryDark, fontSize: 14, fontWeight: "700" },
