@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Clock, Info, MessageCircle, Mic, Plus, ScanLine, Send, ShieldCheck, Square, UserRound, Volume2 } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Speech from "expo-speech";
@@ -26,9 +27,15 @@ const CALL_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEna
 const CALL_MONITOR_ROTATE_MS = 75_000;
 const CALL_TURN_MAX_MS = 20_000;
 type Message = { id:number; role:"user"|"assistant"; text:string; source?:"data"|"ai"|"safe"|"conversation"; schedule?:boolean };
-const suggestions=["Lịch thuốc hôm nay","Liều thuốc tiếp theo","Những liều chưa xác nhận","Hướng dẫn quét đơn thuốc"];
+type ConnectionStatus = "unknown"|"connecting"|"connected"|"unavailable";
+const suggestions=[
+  {label:"Lịch uống thuốc hôm nay",description:"Xem các thuốc cần uống trong ngày.",Icon:CalendarDays},
+  {label:"Liều thuốc tiếp theo",description:"Kiểm tra giờ uống thuốc tiếp theo.",Icon:Clock},
+  {label:"Những liều chưa xác nhận",description:"Xem các liều chưa được ghi nhận.",Icon:ClipboardCheck},
+  {label:"Hướng dẫn quét đơn thuốc",description:"Tìm hiểu cách nhập thuốc bằng ảnh.",Icon:ScanLine},
+] as const;
 function Action({label,onPress,disabled=false}:{label:string;onPress:()=>void;disabled?:boolean}){
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.action,disabled&&s.disabled]}><Text style={s.actionText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.action,disabled&&s.disabled]}><Text style={s.actionText}>{label}</Text></Pressable>;
 }
 export default function AiAssistantScreen(){
   const {user,profile}=useAuth();
@@ -38,6 +45,8 @@ export default function AiAssistantScreen(){
 function Owner({profile}:{profile:Profile}){
   const router=useRouter(), family=profile.role==="family";
   const [connections,setConnections]=useState<Connection[]|null>(null),[chosen,setChosen]=useState(""),[picker,setPicker]=useState(false),[failure,setFailure]=useState(false),[retry,setRetry]=useState(0);
+  const [connectionStatus,setConnectionStatus]=useState<ConnectionStatus>("unknown");
+  const newChatRef=useRef<()=>void>(()=>{});
   useEffect(()=>{
     if(!family||!services)return;
     let active=true;
@@ -54,30 +63,67 @@ function Owner({profile}:{profile:Profile}){
     return()=>{active=false;unsub();};
   },[family,profile.uid,retry]);
   const selected=connections?.find(c=>c.id===chosen)??connections?.[0];
+  useEffect(()=>{setConnectionStatus("unknown");},[selected?.id]);
   const scope:AssistantScope=family?{seniorUid:selected?.seniorUid??"",connectionId:selected?.id}:{seniorUid:profile.uid};
   function back(){if(router.canGoBack())router.back();else router.replace(family?"/home/family":"/home/senior");}
+  const setupError=getAssistantSetupError();
+  const statusLabel=setupError
+    ? "Chưa cấu hình kết nối AI"
+    : connectionStatus==="connecting" ? "Đang kết nối..."
+    : connectionStatus==="connected" ? "Lần hỏi gần nhất đã kết nối"
+    : connectionStatus==="unavailable" ? "Chưa kết nối được máy tính hỗ trợ"
+    : "Chưa kiểm tra kết nối";
+  const statusTone=setupError||connectionStatus==="unavailable"
+    ? s.statusUnavailable
+    : connectionStatus==="connecting" ? s.statusConnecting
+    : connectionStatus==="connected" ? s.statusConnected
+    : s.statusUnknown;
   return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS==="ios"?"padding":undefined}>
-      <View style={s.header}><Action label="‹" onPress={back}/><View style={s.flex}><Text style={s.title}>Trợ lý MediCare</Text><Text style={s.muted}>AI cục bộ · Qwen3</Text></View></View>
-      <Text style={s.notice}>Trợ lý AI hỗ trợ cung cấp thông tin, không thay thế bác sĩ hoặc dược sĩ.</Text>
+      <View style={s.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={back} style={s.backButton}>
+          <ArrowLeft size={25} color={colors.primaryDark}/>
+        </Pressable>
+        <View style={s.headerMain}>
+          <Text accessibilityRole="header" style={s.title}>Trợ lý MediCare</Text>
+          <View style={s.statusRow}>
+            <View style={[s.statusDot,statusTone]}/>
+            <Text style={s.statusText}>{statusLabel}</Text>
+          </View>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Trò chuyện mới" accessibilityHint="Bắt đầu cuộc trò chuyện mới. Nội dung hiện tại sẽ được xác nhận trước khi xóa." onPress={()=>newChatRef.current()} style={s.newChatButton}>
+          <Plus size={22} color={colors.primaryDark}/>
+          <Text style={s.newChatText}>Mới</Text>
+        </Pressable>
+      </View>
+      <View style={s.noticeCard}>
+        <ShieldCheck size={21} color={colors.primaryDark}/>
+        <Text style={s.noticeText}>Trợ lý giúp bạn tìm hiểu thông tin sức khỏe, không thay thế bác sĩ hoặc dược sĩ.</Text>
+      </View>
       {family&&<View style={s.selector}>
-        <View style={s.row}><View style={s.flex}><Text style={s.muted}>Hồ sơ đang theo dõi</Text><Text style={s.name}>{selected?.seniorDisplayName??"Chưa có hồ sơ được xác minh"}</Text></View>
-          {(connections?.length??0)>1&&<Action label={picker?"Đóng":"Đổi"} onPress={()=>setPicker(v=>!v)}/>}</View>
+        <View style={s.row}>
+          <UserRound size={21} color={colors.primaryDark}/>
+          <View style={s.flex}>
+            <Text style={s.selectorLabel}>Hồ sơ đang theo dõi</Text>
+            <Text style={s.name}>{selected?.seniorDisplayName??"Chưa có hồ sơ được xác minh"}</Text>
+          </View>
+          {(connections?.length??0)>1&&<Action label={picker?"Đóng":"Đổi hồ sơ"} onPress={()=>setPicker(v=>!v)}/>}
+        </View>
         {picker&&connections?.map(c=><Action key={c.id} label={(selected?.id===c.id?"✓ ":"")+c.seniorDisplayName} onPress={()=>{setChosen(c.id);setPicker(false);}}/>)}
-        {failure&&<><Text style={s.muted}>Chưa xác minh được kết nối từ máy chủ.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></>}
+        {failure&&<View style={s.row}><Text style={[s.muted,s.flex]}>Chưa xác minh được kết nối từ máy chủ.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></View>}
       </View>}
-      <Chat key={profile.uid+":"+scope.seniorUid+":"+(scope.connectionId??"self")} profile={profile} scope={scope}/>
+      <Chat key={profile.uid+":"+scope.seniorUid+":"+(scope.connectionId??"self")} profile={profile} scope={scope} newChatRef={newChatRef} onConnectionStatus={setConnectionStatus}/>
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
-function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
+function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;scope:AssistantScope;newChatRef:{current:()=>void};onConnectionStatus:(status:ConnectionStatus)=>void}){
   const router=useRouter();
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[last,setLast]=useState(""),[speaking,setSpeaking]=useState<number|null>(null);
   const [recording,setRecording]=useState(false),[transcribing,setTranscribing]=useState(false);
   const transcribingRef=useRef(false);
-  const [callActive,setCallActive]=useState(false),[callPhase,setCallPhase]=useState<CallPhase>("idle");
+  const [callActive,setCallActive]=useState(false),[callPhase,setCallPhase]=useState<CallPhase>("idle"),[privacyOpen,setPrivacyOpen]=useState(false);
   const recorder=useAudioRecorder(CALL_RECORDING_OPTIONS);
-  const scroll=useRef<ScrollViewInstance>(null),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
+  const scroll=useRef<ScrollViewInstance>(null),followLatest=useRef(true),controller=useRef<AbortController|null>(null),version=useRef(0),speechVersion=useRef(0),ids=useRef(0);
   const alive=useRef(true),lock=useRef(false),recordingRef=useRef(false),voiceVersion=useRef(0),clearRef=useRef<()=>void>(()=>{});
   const vietnameseVoiceId=useRef<string|null>(null),voiceLoadPromise=useRef<Promise<string|null>|null>(null);
   const loadVietnameseVoice=useCallback(()=>{
@@ -326,9 +372,18 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     callActiveRef.current=false;setCallActive(false);setCallPhase("idle");
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
     void discardVoice();
-    stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);
+    stopSpeech();setMessages([]);setDraft("");setError("");setLast("");setBusy(false);setPrivacyOpen(false);
+    followLatest.current=true;onConnectionStatus("unknown");
   }
-  useEffect(()=>{clearRef.current=clear;});
+  function requestNewChat(){
+    if(messages.length||draft.trim()||callActiveRef.current){
+      Alert.alert("Bắt đầu trò chuyện mới?", "Nội dung cuộc trò chuyện hiện tại sẽ bị xóa khỏi màn hình này.", [
+        {text:"Tiếp tục trò chuyện",style:"cancel"},
+        {text:"Trò chuyện mới",style:"destructive",onPress:clear}
+      ]);
+    }else clear();
+  }
+  useEffect(()=>{clearRef.current=clear;newChatRef.current=requestNewChat;});
   useEffect(()=>{
     const versionRef=version,voiceVersionRef=voiceVersion,speechVersionRef=speechVersion;
     alive.current=true;
@@ -364,6 +419,9 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     const question=value.trim();
     if(!question||lock.current||recordingRef.current||(transcribing&&!fromCall))return;
     const intent=classify(question);
+    const usesAiProxy=intent.kind==="topic"||intent.kind==="conversation";
+    if(usesAiProxy)onConnectionStatus("connecting");
+    followLatest.current=true;
     lock.current=true;const ticket=++version.current;
     const current=new AbortController();controller.current=current;
     stopSpeech();setBusy(true);setError("");setLast(question);setDraft("");
@@ -383,16 +441,18 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
         if(isCurrent()){add({role:"assistant",text:answer.text,source:"data",schedule:answer.schedule});spokenReply=answer.text;}
       }else if(intent.kind==="topic"){
         const reply=await sendAssistantTopic(intent.topic,current.signal);
-        if(isCurrent()){add({role:"assistant",text:reply,source:"ai"});spokenReply=reply;}
+        if(isCurrent()){add({role:"assistant",text:reply,source:"ai"});spokenReply=reply;onConnectionStatus("connected");}
       }else{
         const history=messages.filter(message=>message.source==="conversation").slice(-6).map(message=>({role:message.role,text:message.text}));
         const modelStartedAt=timestampMs();
         const reply=await sendAssistantConversation(question,history,current.signal);
         if(__DEV__&&fromCall)console.info("[MediCare latency] Qwen app round-trip="+(timestampMs()-modelStartedAt)+"ms");
-        if(isCurrent()){add({role:"assistant",text:reply,source:"conversation"});spokenReply=reply;}
+        if(isCurrent()){add({role:"assistant",text:reply,source:"conversation"});spokenReply=reply;onConnectionStatus("connected");}
       }
     }catch(cause){
+      if(intent.kind==="topic"||intent.kind==="conversation")onConnectionStatus("unavailable");
       if(isCurrent()){
+        if(!fromCall)setDraft(currentDraft=>currentDraft.trim()?currentDraft:question);
         if(intent.kind==="data"){
           setMessages(items=>items.filter(m=>m.source!=="data"));
           setError("Chưa đọc được hồ sơ từ máy chủ hoặc quyền truy cập đã thay đổi. Hãy kiểm tra kết nối và thử lại.");
@@ -415,8 +475,9 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     }
   }
   function cancel(){
-    if(callActiveRef.current){endCall();setError("Đã kết thúc cuộc gọi.");return;}
+    if(callActiveRef.current){endCall();setError("Đã kết thúc cuộc trò chuyện.");return;}
     version.current++;controller.current?.abort();controller.current=null;lock.current=false;
+    onConnectionStatus("unknown");
     void discardVoice();setBusy(false);setError("Đã dừng yêu cầu. Bạn có thể thử lại.");
   }
   function speakText(text:string,messageId:number|null,onDone?:()=>void){
@@ -446,72 +507,276 @@ function Chat({profile,scope}:{profile:Profile;scope:AssistantScope}){
     speakText(message.text,message.id);
   }
   const setup=getAssistantSetupError();
+  const composerDisabled=busy||recording||transcribing||!draft.trim();
+  const callStartDisabled=busy||recording||transcribing;
   return <>
-    <View style={s.toolbar}><Text style={[s.muted,s.flex]}>{setup?"AI chưa cấu hình · dữ liệu hồ sơ vẫn dùng được":callActive?"Đang gọi MediCare":"Hỏi đáp · thông tin hồ sơ"}</Text><Action label="＋ Mới" onPress={clear}/></View>
-    {!callActive&&<View style={s.callEntry}>
-      <Text style={s.callEntryText}>Bạn muốn trò chuyện bằng giọng nói?</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Gọi MediCare" accessibilityHint="Bắt đầu trò chuyện bằng giọng nói. MediCare sẽ lắng nghe và tự trả lời." disabled={busy||recording||transcribing} onPress={()=>void startCall()} style={[s.callStartButton,(busy||recording||transcribing)&&s.disabled]}>
-        <Text style={s.callStartText}>☎  Gọi MediCare</Text>
-      </Pressable>
-    </View>}
-    <ScrollView ref={scroll} style={s.flex} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" onContentSizeChange={()=>scroll.current?.scrollToEnd({animated:true})}>
-      {!messages.length&&<View style={s.welcome}><Text style={s.title}>Bạn cần hỗ trợ gì?</Text><Text style={s.muted}>Hỏi về thuốc, lịch uống hoặc cách sử dụng ứng dụng.</Text>
-        {suggestions.map(text=><Action key={text} label={text} onPress={()=>void send(text)} disabled={busy}/>)}
-        <Action label="Bạn là ai?" onPress={()=>void send("Bạn là ai?")} disabled={busy}/></View>}
+    <ScrollView
+      ref={scroll}
+      style={s.flex}
+      contentContainerStyle={s.content}
+      keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={16}
+      onScroll={event=>{
+        const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
+        followLatest.current=contentSize.height-(contentOffset.y+layoutMeasurement.height)<120;
+      }}
+      onContentSizeChange={()=>{if(followLatest.current)scroll.current?.scrollToEnd({animated:true});}}
+    >
+      {setup&&<View style={s.setupNotice}>
+        <Info size={19} color={colors.warning}/>
+        <Text style={s.setupNoticeText}>{setup} Dữ liệu hồ sơ đã được cấp quyền vẫn có thể được xem khi kết nối máy chủ hoạt động.</Text>
+      </View>}
+      {!messages.length&&!callActive&&<View style={s.welcome}>
+        <View style={s.welcomeIntro}>
+          <View style={s.welcomeIcon}><MessageCircle size={29} color={colors.primaryDark}/></View>
+          <Text accessibilityRole="header" style={s.welcomeTitle}>Xin chào! Bạn cần tôi giúp gì?</Text>
+          <Text style={s.welcomeDescription}>Bạn có thể nói chuyện hoặc nhập câu hỏi bên dưới.</Text>
+        </View>
+        <View style={s.callEntry}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Bắt đầu trò chuyện bằng giọng nói"
+            accessibilityHint="MediCare sẽ lắng nghe và trả lời bạn bằng giọng nói."
+            accessibilityState={{disabled:callStartDisabled}}
+            disabled={callStartDisabled}
+            onPress={()=>void startCall()}
+            style={[s.callStartButton,callStartDisabled&&s.callStartDisabled]}
+          >
+            <Mic size={26} color={callStartDisabled?colors.primaryDark:colors.white}/>
+            <Text style={[s.callStartText,callStartDisabled&&s.callStartDisabledText]}>Bắt đầu trò chuyện</Text>
+          </Pressable>
+          <Text style={s.callEntryText}>Chạm vào đây để nói chuyện với MediCare.</Text>
+        </View>
+        <Text accessibilityRole="header" style={s.sectionTitle}>Bạn có thể hỏi</Text>
+        <View style={s.suggestionList}>
+          {suggestions.map(({label,description,Icon})=><Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={label+". "+description}
+            onPress={()=>void send(label)}
+            disabled={busy}
+            style={[s.suggestionCard,busy&&s.suggestionDisabled]}
+          >
+            <View style={s.suggestionIcon}><Icon size={23} color={colors.primaryDark}/></View>
+            <View style={s.flex}>
+              <Text style={s.suggestionTitle}>{label}</Text>
+              <Text style={s.suggestionDescription}>{description}</Text>
+            </View>
+            <ChevronRight size={21} color={colors.muted}/>
+          </Pressable>)}
+        </View>
+        <Pressable accessibilityRole="button" onPress={()=>void send("Bạn là ai?")} style={s.introLink}>
+          <Info size={19} color={colors.primaryDark}/>
+          <Text style={s.introLinkText}>Tìm hiểu về MediCare</Text>
+          <ChevronRight size={19} color={colors.primaryDark}/>
+        </Pressable>
+      </View>}
+      {messages.length>0&&!callActive&&<Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Bắt đầu trò chuyện bằng giọng nói"
+        accessibilityState={{disabled:callStartDisabled}}
+        disabled={callStartDisabled}
+        onPress={()=>void startCall()}
+        style={[s.compactVoiceButton,callStartDisabled&&s.callStartDisabled]}
+      >
+        <Mic size={21} color={colors.primaryDark}/>
+        <Text style={s.compactVoiceText}>Bắt đầu trò chuyện bằng giọng nói</Text>
+      </Pressable>}
       {messages.map(m=><View key={m.id} style={[s.bubble,m.role==="user"?s.user:s.assistant]}>
-        {m.role==="assistant"&&<Text style={s.source}>{m.source==="data"?"Hồ sơ · tại thời điểm hỏi":m.source==="ai"?"AI · nội dung đã kiểm soát":m.source==="conversation"?"Trò chuyện MediCare":"Hướng dẫn an toàn"}</Text>}
+        {m.role==="assistant"&&<View style={s.assistantHeading}>
+          <View style={s.assistantIcon}><MessageCircle size={17} color={colors.primaryDark}/></View>
+          <Text style={s.source}>{m.source==="data"?"Thông tin từ hồ sơ":m.source==="ai"?"Trợ lý MediCare":m.source==="conversation"?"Trò chuyện MediCare":"Hướng dẫn an toàn"}</Text>
+        </View>}
         <Text style={[s.message,m.role==="user"&&s.userText]}>{m.text}</Text>
-        {m.role==="assistant"&&<View style={s.actions}>
-          <Action label={speaking===m.id?"■ Dừng đọc":"▷ Nghe"} onPress={()=>void speak(m)}/>
-          {m.schedule&&<Action label="Xem lịch" onPress={()=>router.push({pathname:"/medication-schedule",params:{seniorUid:scope.seniorUid}})}/>}
+        {m.role==="assistant"&&<View style={s.messageActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel={speaking===m.id?"Dừng đọc câu trả lời":"Nghe câu trả lời"} onPress={()=>void speak(m)} style={s.messageAction}>
+            {speaking===m.id?<Square size={18} color={colors.primaryDark}/>:<Volume2 size={19} color={colors.primaryDark}/>}
+            <Text style={s.messageActionText}>{speaking===m.id?"Dừng đọc":"Nghe câu trả lời"}</Text>
+          </Pressable>
+          {m.schedule&&<Pressable accessibilityRole="button" accessibilityLabel="Xem lịch uống thuốc" onPress={()=>router.push({pathname:"/medication-schedule",params:{seniorUid:scope.seniorUid}})} style={s.messageAction}>
+            <CalendarDays size={18} color={colors.primaryDark}/>
+            <Text style={s.messageActionText}>Xem lịch</Text>
+          </Pressable>}
         </View>}
       </View>)}
-      {busy&&<View style={s.row}><ActivityIndicator color={colors.primary}/><Text style={[s.muted,s.flex]}>Đang xử lý...</Text><Action label="Dừng" onPress={cancel}/></View>}
-      {!!error&&<View style={s.error}><Text style={s.errorText}>{error}</Text><View style={s.actions}><Action label="Thử lại" disabled={busy||!last} onPress={()=>void send(last,true)}/><Action label="Đóng" onPress={()=>setError("")}/></View></View>}
+      {busy&&<View style={s.busyRow}><ActivityIndicator color={colors.primary}/><Text style={s.busyText}>MediCare đang suy nghĩ...</Text><Action label="Dừng" onPress={cancel}/></View>}
+      {!!error&&<View accessibilityRole="alert" style={s.error}>
+        <Text style={s.errorText}>{error}</Text>
+        <View style={s.messageActions}>
+          <Action label="Thử lại" disabled={busy||!last} onPress={()=>void send(last,true)}/>
+          <Action label="Đóng" onPress={()=>setError("")}/>
+        </View>
+      </View>}
+      <View style={s.privacyCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Quyền riêng tư và thông tin AI"
+          accessibilityState={{expanded:privacyOpen}}
+          onPress={()=>setPrivacyOpen(value=>!value)}
+          style={s.privacyToggle}
+        >
+          <ShieldCheck size={21} color={colors.primaryDark}/>
+          <Text style={s.privacyTitle}>Quyền riêng tư và thông tin AI</Text>
+          <ChevronDown size={21} color={colors.primaryDark} style={privacyOpen?{transform:[{rotate:"180deg"}]}:undefined}/>
+        </Pressable>
+        {privacyOpen&&<View style={s.privacyDetails}>
+          <Text style={s.privacyText}>• Giọng nói: Khi bạn ghi âm câu hỏi, âm thanh được gửi qua HTTPS trong mạng Wi-Fi riêng đến laptop để Whisper xử lý tại máy. Tệp âm thanh tạm trên laptop và điện thoại được xóa sau khi xử lý.</Text>
+          <Text style={s.privacyText}>• Khi MediCare đang đọc câu trả lời, đoạn ghi âm theo dõi để phát hiện bạn nói chen ngang chỉ được giữ tạm trên iPhone và bị xóa nếu bạn không ngắt lời. Nếu bạn ngắt lời, đoạn ghi âm sẽ được gửi đến laptop để nhận diện.</Text>
+          <Text style={s.privacyText}>• Hội thoại: Câu trò chuyện đời sống an toàn và chủ đề gợi ý được gửi qua mạng nội bộ đến Ollama chạy Qwen3 trên laptop. Câu hỏi sức khỏe, thuốc và dữ liệu hồ sơ được xử lý theo quy tắc trong ứng dụng hoặc đọc từ Firebase, không gửi như hội thoại tự do đến Qwen.</Text>
+          <Text style={s.privacyText}>• Hồ sơ: Lịch thuốc, thông tin thuốc và ghi nhận được đọc từ Firebase/Firestore theo tài khoản và quyền kết nối đã xác minh. Đây là dữ liệu lưu trên Firebase, không phải dữ liệu chỉ nằm trên điện thoại.</Text>
+          <Text style={s.privacyText}>• Đọc câu trả lời: Sử dụng giọng tiếng Việt có sẵn trên iPhone. Lịch sử trò chuyện chỉ giữ trong bộ nhớ màn hình và bị xóa khi rời màn hình hoặc chọn Trò chuyện mới.</Text>
+          <Text style={s.privacyText}>• Bản thử nghiệm: AI và nhận diện giọng nói qua laptop hiện chỉ dùng trong môi trường Wi-Fi nội bộ, chưa phải dịch vụ dành cho phát hành chính thức. Không đọc hoặc nhập mật khẩu, OTP hay thông tin định danh.</Text>
+          <Text style={s.privacyText}>Mô hình hiện tại: Qwen3:4b-instruct qua Ollama và Whisper (mặc định small) trên laptop.</Text>
+        </View>}
+      </View>
     </ScrollView>
     {callActive?<View style={s.callPanel}>
+      <View style={s.callStateIcon}>
+        {callPhase==="listening"?<Mic size={27} color={colors.primaryDark}/>:callPhase==="speaking"?<Volume2 size={27} color={colors.primaryDark}/>:<ActivityIndicator size="large" color={colors.primaryDark}/>}
+      </View>
       <Text style={s.callTitle}>Đang trò chuyện với MediCare</Text>
-      <Text style={s.callStatus}>{callPhase==="listening"?"Đang lắng nghe. Bạn cứ nói tự nhiên.":callPhase==="transcribing"?"Đang nhận diện giọng nói...":callPhase==="thinking"?"MediCare đang suy nghĩ...":"MediCare đang trả lời. Bạn có thể nói chen ngang bất cứ lúc nào."}</Text>
-      <View style={s.actions}>
+      <Text accessibilityLiveRegion="polite" style={s.callStatus}>
+        {callPhase==="listening"?"Tôi đang nghe bạn... Hãy nói tự nhiên."
+          :callPhase==="transcribing"?"Đang chuyển lời nói thành chữ..."
+          :callPhase==="thinking"?"MediCare đang suy nghĩ..."
+          :"MediCare đang trả lời. Bạn có thể nói để ngắt lời."}
+      </Text>
+      <View style={s.callActions}>
         {(callPhase==="speaking"||callPhase==="thinking")&&<Action label="Ngắt lời" onPress={interruptCall}/>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Kết thúc cuộc gọi" onPress={endCall} style={s.endCallButton}><Text style={s.endCallText}>■  Kết thúc cuộc gọi</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Kết thúc trò chuyện" onPress={endCall} style={s.endCallButton}>
+          <Square size={19} color="#9B2525"/>
+          <Text style={s.endCallText}>Kết thúc trò chuyện</Text>
+        </Pressable>
       </View>
     </View>:<>
-      {(recording||transcribing)&&<View style={s.voiceStatus}>
-        {transcribing&&<ActivityIndicator size="small" color={colors.primary}/>}
-        <Text style={s.muted}>{recording?"Đang ghi âm · tối đa 20 giây. Nhấn Dừng để chuyển thành chữ.":"Đang nhận diện tiếng Việt trên laptop..."}</Text>
+      {(recording||transcribing)&&<View style={s.voiceStatus} accessibilityLiveRegion="polite">
+        {recording?<Mic size={20} color={colors.warning}/>:<ActivityIndicator size="small" color={colors.primary}/>}
+        <Text style={s.voiceStatusText}>{recording?"Đang ghi âm. Chạm nút micro một lần nữa để dừng.":"Đang chuyển lời nói thành chữ trên laptop hỗ trợ..."}</Text>
         {transcribing&&<Action label="Hủy" onPress={()=>void discardVoice()}/>}
       </View>}
       <View style={s.composer}>
-        <Pressable accessibilityRole="button" accessibilityLabel={recording?"Dừng ghi âm":"Ghi âm câu hỏi"} accessibilityHint="Ghi âm tối đa 20 giây; nội dung sẽ được chuyển thành chữ để bạn kiểm tra." disabled={busy||transcribing} onPress={()=>void (recording?stopRecording():startRecording())} style={[s.mic,recording&&s.micRecording,(busy||transcribing)&&s.disabled]}>
-          <Text style={s.micText}>{recording?"■":"🎙"}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={recording?"Dừng ghi âm":"Nhập câu hỏi bằng giọng nói"}
+          accessibilityHint="Ghi âm tối đa 20 giây; nội dung sẽ được chuyển thành chữ để bạn kiểm tra trước khi gửi."
+          accessibilityState={{disabled:busy||transcribing,selected:recording}}
+          disabled={busy||transcribing}
+          onPress={()=>void (recording?stopRecording():startRecording())}
+          style={[s.mic,recording&&s.micRecording,(busy||transcribing)&&s.disabled]}
+        >
+          {recording?<Square size={22} color="#9B2525"/>:<Mic size={23} color={colors.primaryDark}/>}
         </Pressable>
-        <TextInput accessibilityLabel="Nhập câu hỏi" style={s.input} value={draft} onChangeText={setDraft} placeholder="Nhập hoặc nói câu hỏi..." placeholderTextColor={colors.muted} multiline maxLength={600}/>
-        <Pressable accessibilityRole="button" accessibilityLabel="Gửi" disabled={busy||recording||transcribing||!draft.trim()} onPress={()=>void send(draft)} style={[s.send,(busy||recording||transcribing||!draft.trim())&&s.disabled]}><Text style={s.userText}>Gửi</Text></Pressable>
+        <TextInput
+          accessibilityLabel="Nhập câu hỏi của bạn"
+          style={s.input}
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="Nhập câu hỏi của bạn..."
+          placeholderTextColor={colors.muted}
+          multiline
+          maxLength={600}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Gửi câu hỏi"
+          accessibilityState={{disabled:composerDisabled,busy}}
+          disabled={composerDisabled}
+          onPress={()=>void send(draft)}
+          style={[s.send,composerDisabled&&s.sendDisabled]}
+        >
+          <Send size={19} color={composerDisabled?colors.primaryDark:colors.white}/>
+          <Text style={[s.sendText,composerDisabled&&s.sendDisabledText]}>Gửi</Text>
+        </Pressable>
       </View>
-      <Text style={s.privacy}>Bản thử nghiệm: âm thanh và câu trò chuyện được xử lý trên laptop qua Wi-Fi nội bộ, không gửi lên AI đám mây. Không nói mật khẩu, OTP hoặc thông tin định danh.</Text>
     </>}
   </>;
 }
 const s=StyleSheet.create({
-  safe:{flex:1,backgroundColor:colors.background},flex:{flex:1},
-  header:{minHeight:52,flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:12,backgroundColor:colors.surface},
-  title:{fontSize:19,fontWeight:"800",color:colors.text},muted:{fontSize:13,lineHeight:19,color:colors.muted},name:{fontSize:16,fontWeight:"800",color:colors.text},
-  notice:{fontSize:12,lineHeight:18,paddingHorizontal:14,paddingVertical:8,backgroundColor:colors.soft,color:colors.primaryDark},
-  selector:{paddingHorizontal:12,paddingVertical:6,gap:3,borderBottomWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
-  row:{flexDirection:"row",alignItems:"center",gap:8},toolbar:{flexDirection:"row",alignItems:"center",paddingHorizontal:12,gap:6},
-  action:{minHeight:44,minWidth:44,paddingHorizontal:10,paddingVertical:7,justifyContent:"center",borderRadius:10},actionText:{color:colors.primaryDark,fontSize:14,fontWeight:"700"},disabled:{opacity:0.45},
-  content:{padding:14,gap:12,flexGrow:1},welcome:{gap:6,padding:10},
-  bubble:{maxWidth:"94%",padding:12,borderRadius:16,gap:5,flexShrink:1},user:{alignSelf:"flex-end",backgroundColor:colors.primary},assistant:{alignSelf:"flex-start",backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border},
-  source:{fontSize:11,fontWeight:"700",color:colors.primaryDark},message:{fontSize:16,lineHeight:24,color:colors.text},userText:{color:colors.white,fontSize:16,fontWeight:"700"},
-  actions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center"},error:{backgroundColor:"#FFF8EF",borderRadius:12,padding:10},errorText:{color:colors.warning,fontSize:14,lineHeight:20},
-  voiceStatus:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8,paddingHorizontal:12,paddingVertical:6,backgroundColor:colors.surface},
-  callPanel:{paddingHorizontal:16,paddingVertical:14,gap:8,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},callTitle:{fontSize:18,fontWeight:"800",color:colors.text,textAlign:"center"},callStatus:{fontSize:15,lineHeight:22,color:colors.primaryDark,textAlign:"center"},
-  callEntry:{paddingHorizontal:14,paddingVertical:10,gap:8,backgroundColor:colors.surface},callEntryText:{fontSize:14,color:colors.muted,textAlign:"center"},callStartButton:{minHeight:60,alignItems:"center",justifyContent:"center",borderRadius:16,backgroundColor:colors.primary},callStartText:{fontSize:19,fontWeight:"800",color:colors.white},endCallButton:{minHeight:52,minWidth:180,alignItems:"center",justifyContent:"center",paddingHorizontal:18,borderRadius:16,backgroundColor:"#FCE8E8"},endCallText:{fontSize:16,fontWeight:"800",color:"#9B2525"},
-  composer:{flexDirection:"row",alignItems:"flex-end",gap:8,padding:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
-  mic:{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
+  safe:{flex:1,backgroundColor:colors.background},
+  flex:{flex:1,minWidth:0},
+  header:{minHeight:76,flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:12,paddingVertical:8,backgroundColor:colors.surface,borderBottomWidth:1,borderColor:colors.border},
+  backButton:{minWidth:48,minHeight:48,alignItems:"center",justifyContent:"center",borderRadius:13,backgroundColor:colors.soft},
+  headerMain:{flex:1,minWidth:0,gap:3},
+  title:{fontSize:26,fontWeight:"800",lineHeight:32,color:colors.text},
+  statusRow:{flexDirection:"row",alignItems:"center",gap:7},
+  statusDot:{width:9,height:9,borderRadius:5},
+  statusUnknown:{backgroundColor:colors.muted},
+  statusConnecting:{backgroundColor:colors.warning},
+  statusConnected:{backgroundColor:colors.primary},
+  statusUnavailable:{backgroundColor:"#B23A3A"},
+  statusText:{fontSize:14,lineHeight:19,color:colors.muted,flexShrink:1},
+  newChatButton:{minWidth:48,minHeight:48,paddingHorizontal:5,alignItems:"center",justifyContent:"center",gap:1,borderRadius:12,backgroundColor:colors.soft},
+  newChatText:{fontSize:12,fontWeight:"700",color:colors.primaryDark},
+  noticeCard:{flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:14,paddingVertical:11,backgroundColor:colors.soft},
+  noticeText:{flex:1,fontSize:16,lineHeight:23,color:colors.primaryDark},
+  selector:{paddingHorizontal:14,paddingVertical:10,gap:8,borderBottomWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
+  selectorLabel:{fontSize:14,lineHeight:19,color:colors.muted},
+  row:{flexDirection:"row",alignItems:"center",gap:9},
+  name:{fontSize:17,lineHeight:23,fontWeight:"800",color:colors.text},
+  muted:{fontSize:15,lineHeight:22,color:colors.muted},
+  action:{minHeight:48,minWidth:48,paddingHorizontal:12,paddingVertical:9,justifyContent:"center",alignItems:"center",borderRadius:12,backgroundColor:colors.soft},
+  actionText:{color:colors.primaryDark,fontSize:16,fontWeight:"700",textAlign:"center"},
+  disabled:{backgroundColor:"#EDF2F4",borderWidth:1,borderColor:colors.border},
+  content:{paddingHorizontal:16,paddingTop:16,paddingBottom:18,gap:14,flexGrow:1},
+  setupNotice:{flexDirection:"row",alignItems:"flex-start",gap:10,padding:12,borderRadius:14,backgroundColor:"#FFF7E8",borderWidth:1,borderColor:"#F1D7A8"},
+  setupNoticeText:{flex:1,fontSize:15,lineHeight:22,color:"#70480F"},
+  welcome:{gap:16,paddingBottom:8},
+  welcomeIntro:{gap:9,alignItems:"flex-start"},
+  welcomeIcon:{width:54,height:54,alignItems:"center",justifyContent:"center",borderRadius:18,backgroundColor:colors.soft},
+  welcomeTitle:{fontSize:25,lineHeight:33,fontWeight:"800",color:colors.text},
+  welcomeDescription:{fontSize:17,lineHeight:25,color:colors.muted},
+  callEntry:{gap:8},
+  callStartButton:{minHeight:62,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:12,paddingHorizontal:16,paddingVertical:12,borderRadius:16,backgroundColor:colors.primaryDark},
+  callStartDisabled:{backgroundColor:"#DDEBEC",borderWidth:1,borderColor:colors.border},
+  callStartText:{fontSize:19,lineHeight:25,fontWeight:"800",color:colors.white},
+  callStartDisabledText:{color:colors.primaryDark},
+  callEntryText:{fontSize:15,lineHeight:22,color:colors.muted,textAlign:"center"},
+  sectionTitle:{fontSize:20,lineHeight:27,fontWeight:"800",color:colors.text},
+  suggestionList:{gap:10},
+  suggestionCard:{minHeight:78,flexDirection:"row",alignItems:"center",gap:12,padding:12,borderRadius:16,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
+  suggestionDisabled:{backgroundColor:"#F0F3F4"},
+  suggestionIcon:{width:46,height:46,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.soft},
+  suggestionTitle:{fontSize:17,lineHeight:23,fontWeight:"700",color:colors.text},
+  suggestionDescription:{fontSize:15,lineHeight:21,color:colors.muted},
+  introLink:{minHeight:48,flexDirection:"row",alignItems:"center",gap:9,paddingHorizontal:4},
+  introLinkText:{flex:1,fontSize:16,fontWeight:"700",color:colors.primaryDark},
+  compactVoiceButton:{minHeight:50,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:9,padding:10,borderRadius:14,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
+  compactVoiceText:{fontSize:16,fontWeight:"700",color:colors.primaryDark},
+  bubble:{maxWidth:"98%",padding:15,borderRadius:18,gap:9,flexShrink:1},
+  user:{alignSelf:"flex-end",backgroundColor:colors.soft,borderWidth:1,borderColor:"#C8E3E4"},
+  assistant:{alignSelf:"flex-start",backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border},
+  assistantHeading:{flexDirection:"row",alignItems:"center",gap:8},
+  assistantIcon:{width:30,height:30,alignItems:"center",justifyContent:"center",borderRadius:10,backgroundColor:colors.soft},
+  source:{fontSize:14,lineHeight:19,fontWeight:"700",color:colors.primaryDark},
+  message:{fontSize:18,lineHeight:28,color:colors.text},
+  userText:{color:colors.text},
+  messageActions:{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:6},
+  messageAction:{minHeight:44,flexDirection:"row",alignItems:"center",gap:7,paddingHorizontal:10,paddingVertical:8,borderRadius:11,backgroundColor:colors.soft},
+  messageActionText:{fontSize:15,fontWeight:"700",color:colors.primaryDark},
+  busyRow:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:8},
+  busyText:{flex:1,fontSize:16,lineHeight:23,color:colors.muted},
+  error:{backgroundColor:"#FFF7E8",borderRadius:14,borderWidth:1,borderColor:"#F1D7A8",padding:13,gap:10},
+  errorText:{color:"#70480F",fontSize:16,lineHeight:24},
+  voiceStatus:{flexDirection:"row",alignItems:"center",gap:9,paddingHorizontal:12,paddingVertical:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
+  voiceStatusText:{flex:1,fontSize:15,lineHeight:21,color:colors.muted},
+  callPanel:{alignItems:"center",paddingHorizontal:16,paddingVertical:15,gap:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
+  callStateIcon:{width:54,height:54,alignItems:"center",justifyContent:"center",borderRadius:18,backgroundColor:colors.soft},
+  callTitle:{fontSize:20,lineHeight:27,fontWeight:"800",color:colors.text,textAlign:"center"},
+  callStatus:{fontSize:17,lineHeight:25,color:colors.primaryDark,textAlign:"center"},
+  callActions:{width:"100%",flexDirection:"row",justifyContent:"center",flexWrap:"wrap",gap:10},
+  endCallButton:{minHeight:56,minWidth:220,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:9,paddingHorizontal:18,borderRadius:15,backgroundColor:"#FCE8E8"},
+  endCallText:{fontSize:17,fontWeight:"800",color:"#9B2525"},
+  composer:{flexDirection:"row",alignItems:"flex-end",gap:8,paddingHorizontal:12,paddingVertical:10,backgroundColor:colors.surface,borderTopWidth:1,borderColor:colors.border},
+  mic:{minWidth:56,minHeight:56,alignItems:"center",justifyContent:"center",borderRadius:15,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
   micRecording:{backgroundColor:"#FCE8E8",borderColor:"#D94B4B"},
-  micText:{fontSize:21,color:colors.primaryDark,fontWeight:"800"},
-  input:{flex:1,minHeight:48,maxHeight:100,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:14,color:colors.text,fontSize:16,backgroundColor:colors.background},
-  send:{minHeight:48,minWidth:56,alignItems:"center",justifyContent:"center",borderRadius:14,backgroundColor:colors.primary},privacy:{textAlign:"center",fontSize:10,color:colors.muted,paddingBottom:5,paddingHorizontal:12,backgroundColor:colors.surface}
+  input:{flex:1,minWidth:0,minHeight:56,maxHeight:160,paddingHorizontal:13,paddingVertical:12,borderWidth:1,borderColor:colors.border,borderRadius:15,color:colors.text,fontSize:18,lineHeight:25,backgroundColor:colors.background},
+  send:{minWidth:76,minHeight:56,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,paddingHorizontal:12,borderRadius:15,backgroundColor:colors.primaryDark},
+  sendDisabled:{backgroundColor:"#E4EEEE",borderWidth:1,borderColor:colors.border},
+  sendText:{fontSize:16,fontWeight:"800",color:colors.white},
+  sendDisabledText:{color:colors.primaryDark},
+  privacyCard:{borderRadius:15,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,overflow:"hidden"},
+  privacyToggle:{minHeight:54,flexDirection:"row",alignItems:"center",gap:10,paddingHorizontal:13,paddingVertical:10},
+  privacyTitle:{flex:1,fontSize:16,lineHeight:22,fontWeight:"700",color:colors.primaryDark},
+  privacyDetails:{gap:10,paddingHorizontal:13,paddingBottom:14},
+  privacyText:{fontSize:15,lineHeight:23,color:colors.text}
 });
