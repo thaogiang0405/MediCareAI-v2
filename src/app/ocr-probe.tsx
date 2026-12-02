@@ -18,19 +18,18 @@ import {
 import { parsePrescriptionText } from "@/features/medication/prescriptionParser";
 
 type SelectedImage = { uri: string; base64: string; width: number; height: number; source: "camera" | "library" };
-type Job = { image: string | null; width: number; height: number; source: "camera" | "library" | "sample"; started: number };
-type OcrCandidate = { id: string; label: string; confidence: number; text: string };
+type Job = { image: string };
+type OcrCandidate = { confidence: number; text: string };
 
 const MAX_BASE64_CHARS = 10 * 1024 * 1024;
 const MAX_OCR_MS = 240_000;
 
-function probeHtml(image: string | null): string {
+function probeHtml(image: string): string {
   const script = [
     "const input = " + JSON.stringify(image) + ";",
     "const send = value => window.ReactNativeWebView.postMessage(JSON.stringify(value));",
     "const clamp = n => Math.max(0, Math.min(255, n));",
     "function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}",
-    "function sample(){const c=canvas(1500,1000),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1500,1000);x.fillStyle='#111';x.font='bold 42px Arial';x.fillText('ĐƠN THUỐC MẪU - KHÔNG DÙNG ĐIỀU TRỊ',45,75);x.font='34px Arial';['1. DemoCare Alpha 250 mg','Mỗi lần 1 viên, ngày 2 lần.','08:00 và 20:00, sau ăn. Số lượng: 14 viên.','2. VitamiX Beta 10 mg','Mỗi lần 1 viên, ngày 1 lần.','07:30, sau bữa sáng.'].forEach((t,i)=>x.fillText(t,55,190+i*105));return c;}",
     "function working(src){const sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height;if(!sw||!sh)throw Error('invalid-image');const scale=Math.min(1,2000/Math.max(sw,sh)),w=Math.round(sw*scale),h=Math.round(sh*scale),c=canvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);return c;}",
     "function lum(d,i){return .299*d[i]+.587*d[i+1]+.114*d[i+2];}",
     "function percentile(hist,total,p){let n=0;for(let i=0;i<256;i++){n+=hist[i];if(n>=total*p)return i;}return 255;}",
@@ -39,7 +38,7 @@ function probeHtml(image: string | null): string {
     "function otsu(hist,total){let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sb=0,wb=0,max=-1,t=180;for(let i=0;i<256;i++){wb+=hist[i];if(!wb)continue;const wf=total-wb;if(!wf)break;sb+=i*hist[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*Math.pow(mb-mf,2);if(v>max){max=v;t=i;}}return Math.max(100,Math.min(225,t));}",
     "function binary(src){const w=src.width,h=src.height,id=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h),d=id.data,hist=new Uint32Array(256);for(let i=0;i<d.length;i+=4)hist[Math.round(d[i])]++;const t=otsu(hist,w*h);for(let i=0;i<d.length;i+=4){const v=d[i]<t?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}const c=canvas(w,h);c.getContext('2d').putImageData(id,0,0);return c;}",
     "async function loadRuntime(){await new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';s.onload=ok;s.onerror=bad;document.head.appendChild(s);});}",
-    "async function run(){let worker;let original,shadow;try{let src;if(input){src=new Image();src.src='data:image/jpeg;base64,'+input;await src.decode();}else src=sample();original=working(src);const passes=[{label:'Ảnh gốc · tự động (PSM 3)',image:original,psm:'3'},{label:'Tăng tương phản (PSM 6)',build:()=>contrast(original),psm:'6'},{label:'Khử bóng · một cột (PSM 4)',build:()=>shadowCorrect(original),psm:'4'},{label:'Nhị phân · chữ rải rác (PSM 11)',build:()=>{if(!shadow)shadow=shadowCorrect(original);return binary(shadow);},psm:'11'}];send({type:'progress',status:'loading'});await loadRuntime();let active=0,label='';worker=await Tesseract.createWorker('vie+eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',langPath:'https://tessdata.projectnaptha.com/4.0.0',cacheMethod:'none',logger:m=>send({type:'progress',status:m.status,progress:m.progress,pass:active,total:passes.length,label}),errorHandler:()=>send({type:'error'})});const results=[];for(let i=0;i<passes.length;i++){const p=passes[i];active=i+1;label=p.label;send({type:'progress',status:'recognizing text',progress:0,pass:active,total:passes.length,label});let image=p.image;if(!image){image=p.build();if(p.psm==='4')shadow=image;}await worker.setParameters({tessedit_pageseg_mode:p.psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});const r=await worker.recognize(image);results.push({id:'pass-'+active,label:p.label,confidence:Math.round(Number(r.data.confidence)||0),text:String(r.data.text||'').slice(0,20000)});if(image!==original&&image!==shadow){image.width=0;image.height=0;}}results.sort((a,b)=>b.confidence-a.confidence);send({type:'result',candidates:results,width:original.width,height:original.height});}catch(e){send({type:'error'});}finally{if(worker)await worker.terminate().catch(()=>{});if(original){original.width=0;original.height=0;}if(shadow){shadow.width=0;shadow.height=0;}}}run();",
+    "async function run(){let worker;let original,shadow;try{const src=new Image();src.src='data:image/jpeg;base64,'+input;await src.decode();original=working(src);const passes=[{image:original,psm:'3'},{build:()=>contrast(original),psm:'6'},{build:()=>shadowCorrect(original),psm:'4'},{build:()=>{if(!shadow)shadow=shadowCorrect(original);return binary(shadow);},psm:'11'}];send({type:'progress',status:'loading'});await loadRuntime();worker=await Tesseract.createWorker('vie+eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',langPath:'https://tessdata.projectnaptha.com/4.0.0',cacheMethod:'none',logger:m=>send({type:'progress',status:m.status}),errorHandler:()=>send({type:'error'})});const results=[];for(let i=0;i<passes.length;i++){const p=passes[i];send({type:'progress',status:'recognizing text'});let image=p.image;if(!image){image=p.build();if(p.psm==='4')shadow=image;}await worker.setParameters({tessedit_pageseg_mode:p.psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});const r=await worker.recognize(image);results.push({confidence:Math.round(Number(r.data.confidence)||0),text:String(r.data.text||'').slice(0,20000)});if(image!==original&&image!==shadow){image.width=0;image.height=0;}}results.sort((a,b)=>b.confidence-a.confidence);send({type:'result',candidates:results});}catch(e){send({type:'error'});}finally{if(worker)await worker.terminate().catch(()=>{});if(original){original.width=0;original.height=0;}if(shadow){shadow.width=0;shadow.height=0;}}}run();",
   ].join("\n");
   return '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' https://cdn.jsdelivr.net blob:; worker-src blob:; connect-src https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; img-src data: blob:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
@@ -48,11 +47,11 @@ function probeHtml(image: string | null): string {
 
 function stageLabel(status: unknown) {
   switch (status) {
-    case "loading language traineddata": return "Đang tải dữ liệu tiếng Việt và tiếng Anh";
-    case "initializing api": return "Đang khởi tạo OCR";
+    case "loading language traineddata": return "Đang tải dữ liệu nhận diện";
+    case "initializing api":
     case "initializing tesseract": return "Đang khởi tạo bộ nhận diện";
-    case "recognizing text": return "Đang nhận diện văn bản";
-    default: return "Đang chuẩn bị bộ nhận diện";
+    case "recognizing text": return "Đang nhận diện nội dung đơn thuốc";
+    default: return "Đang chuẩn bị nhận diện";
   }
 }
 
@@ -77,11 +76,10 @@ export default function OcrProbe() {
   const resultScroll = useRef(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const [sampleResult, setSampleResult] = useState(false);
   const [status, setStatus] = useState("");
-  const [progress, setProgress] = useState<number | null>(null);
   const [candidates, setCandidates] = useState<OcrCandidate[]>([]);
   const [selectedCandidateIndex, setSelectedCandidateIndex] = useState(0);
+  const [alternativeResultsOpen, setAlternativeResultsOpen] = useState(false);
   const [drafts, setDrafts] = useState<MedicationDraft[]>([]);
   const [sourceNameLines, setSourceNameLines] = useState<string[]>([]);
   const [nameConfirmed, setNameConfirmed] = useState<boolean[]>([]);
@@ -90,8 +88,6 @@ export default function OcrProbe() {
   const [pickerMinute, setPickerMinute] = useState<number | null>(null);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const [elapsed, setElapsed] = useState<number | null>(null);
-  const [processedSize, setProcessedSize] = useState<{ width: number; height: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const source = useMemo(() => job ? { html: probeHtml(job.image), baseUrl: "https://localhost/" } : null, [job]);
@@ -103,15 +99,15 @@ export default function OcrProbe() {
     const timer = setTimeout(() => {
       if (activeJob.current !== job) return;
       activeJob.current = null;
-      setJob(null); setStatus(""); setProgress(null);
+      setJob(null); setStatus("");
       setError("Quá thời gian nhận diện. Kiểm tra Internet hoặc chọn ảnh rõ nét, dung lượng nhỏ hơn rồi thử lại.");
     }, MAX_OCR_MS);
     return () => clearTimeout(timer);
   }, [job]);
 
   function resetResult() {
-    resultScroll.current = false; setSampleResult(false); setStatus("");
-    setError(""); setCandidates([]); setSelectedCandidateIndex(0); setElapsed(null); setProgress(null); setProcessedSize(null);
+    resultScroll.current = false; setStatus("");
+    setError(""); setCandidates([]); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false);
     setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setTimePickerTarget(null); setParseWarnings([]); setSaveError("");
   }
 
@@ -144,16 +140,14 @@ export default function OcrProbe() {
     }
   }
 
-  function start(sample = false) {
+  function start() {
     if (activeJob.current || job || pickLock.current || picking || saveLock.current || saving) return;
-    if (!user || !profile || !seniorUid || (!sample && (!selected || previewFailed))) {
+    if (!user || !profile || !seniorUid || !selected || previewFailed) {
       setError("Vui lòng chọn ảnh đơn thuốc hợp lệ trước khi nhận diện.");
       return;
     }
-    if (sample && (!__DEV__ || selected)) return;
-    resetResult(); setStatus("Đang chuẩn bị ảnh và bộ nhận diện");
-    const image = sample ? null : selected;
-    const next: Job = { image: image?.base64 ?? null, width: image?.width ?? 1500, height: image?.height ?? 1000, source: image?.source ?? "sample", started: Date.now() };
+    resetResult(); setStatus("Đang chuẩn bị ảnh đơn thuốc");
+    const next: Job = { image: selected.base64 };
     activeJob.current = next;
     setJob(next);
   }
@@ -161,7 +155,7 @@ export default function OcrProbe() {
   function fail(expected: Job) {
     if (activeJob.current !== expected) return;
     activeJob.current = null;
-    setJob(null); setStatus(""); setProgress(null);
+    setJob(null); setStatus(""); 
     setError("Không thể hoàn tất nhận diện. Kiểm tra Internet, chụp ảnh rõ nét hơn hoặc chọn ảnh khác rồi thử lại.");
   }
 
@@ -227,7 +221,7 @@ export default function OcrProbe() {
   }
 
   async function saveReviewedDrafts() {
-    if (saving || saveLock.current || pickLock.current || activeJob.current || !canSave || !user || !profile || !seniorUid || sampleResult || !selected || previewFailed) {
+    if (saving || saveLock.current || pickLock.current || activeJob.current || !canSave || !user || !profile || !seniorUid || !selected || previewFailed) {
       Alert.alert("Chưa thể lưu", "Hãy kiểm tra tên thuốc với ảnh gốc, xác nhận từng tên, rồi hoàn thiện liều lượng, đơn vị, số lần/ngày và giờ uống.");
       return;
     }
@@ -244,9 +238,7 @@ export default function OcrProbe() {
       if (family) await createMedicationRequestsFromPrescription(user, profile, seniorUid, normalized, image);
       else if (profile.role === "senior") await createMedicationsFromPrescription(user, profile, seniorUid, normalized, image);
       else throw new Error("wrong-role");
-      const photoMessage = selected
-        ? " Ảnh gốc đã được lưu riêng tư trong hồ sơ người cao tuổi; người chăm sóc đang kết nối có thể xem."
-        : " Đây là ảnh mẫu thử nghiệm nên không có ảnh gốc để lưu.";
+      const photoMessage = " Ảnh đơn thuốc gốc đã được lưu riêng tư trong hồ sơ người cao tuổi để chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại.";
       const message = family
         ? "Đã gửi " + normalized.length + " đề xuất thuốc. Người cao tuổi phải duyệt trước khi thuốc được thêm chính thức." + photoMessage
         : "Đã thêm " + normalized.length + " loại thuốc vào danh sách quản lý thuốc." + photoMessage;
@@ -272,15 +264,14 @@ export default function OcrProbe() {
 
         <View style={styles.noticeCard}>
           <View style={styles.iconRow}><Info size={22} color="#854D0E" /><Text style={styles.cardTitle}>Lưu ý khi sử dụng</Text></View>
-          <Text style={styles.noticeText}>Đây là chức năng đang thử nghiệm. Ảnh có thể được nhận diện chưa chính xác. Vui lòng kiểm tra tên thuốc, hàm lượng, liều dùng và giờ uống trước khi xác nhận.</Text>
-          <Text style={styles.noticeText}>Chỉ dùng ảnh giả lập hoặc đã ẩn danh hoàn toàn.</Text>
+          <Text style={styles.noticeText}>Kết quả nhận diện có thể chưa chính xác. Vui lòng đối chiếu tên thuốc, hàm lượng, liều dùng và giờ uống với đơn thuốc gốc trước khi xác nhận.</Text>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:privacyOpen}} style={styles.privacyButton} onPress={() => setPrivacyOpen(v => !v)}>
             <ShieldCheck size={20} color={colors.primaryDark} /><Text style={styles.linkText}>Quyền riêng tư và lưu ảnh</Text>
             {privacyOpen ? <ChevronDown size={20} color={colors.primaryDark}/> : <ChevronRight size={20} color={colors.primaryDark}/>}
           </Pressable>
           {privacyOpen && <View style={styles.field}>
-            <Text style={styles.body}>Bộ OCR và dữ liệu ngôn ngữ được tải từ Internet. Theo mã nguồn hiện tại, ảnh được đưa vào WebView để Tesseract nhận diện; không có bước gửi ảnh tới dịch vụ OCR riêng.</Text>
-            <Text style={styles.body}>Khi xác nhận lưu thuốc hoặc gửi đề xuất, ảnh đã chuẩn hóa được lưu riêng trong hồ sơ trên Firebase Firestore. Ảnh cũ có thể được đọc từ Firebase Storage. Chủ hồ sơ và người chăm sóc đang kết nối có quyền xem. Ảnh mẫu tích hợp không được lưu.</Text>
+            <Text style={styles.body}>Ứng dụng tải bộ nhận diện và dữ liệu ngôn ngữ từ Internet. Ảnh được xử lý trên thiết bị trong WebView; mã nguồn hiện tại không gửi ảnh đến dịch vụ OCR bên ngoài.</Text>
+            <Text style={styles.body}>Khi bạn xác nhận lưu thuốc hoặc gửi đề xuất, ảnh gốc được lưu riêng tư thành các phần dữ liệu trong Firebase Firestore. Chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại ảnh. Ảnh đã lưu từ phiên bản cũ có thể được đọc từ Firebase Storage.</Text>
           </View>}
         </View>
 
@@ -320,15 +311,13 @@ export default function OcrProbe() {
           {job ? <ActivityIndicator color={colors.white}/> : <ScanSearch size={23} color={colors.white}/>}
           <Text style={styles.primaryText}>{job ? "Đang nhận diện..." : "Nhận diện đơn thuốc"}</Text>
         </Pressable>
-        <Text style={styles.ocrHint}>OCR thử 4 phương pháp trên cùng một ảnh.</Text>
-        {__DEV__ && !selected && !job && <Pressable accessibilityRole="button" disabled={picking || saving || !user || !profile || !seniorUid} style={styles.secondary} onPress={() => start(true)}><Text style={styles.secondaryText}>Thử ảnh mẫu (không lưu thuốc)</Text></Pressable>}
+        <Text style={styles.ocrHint}>Bạn có thể kiểm tra và chỉnh sửa thông tin trước khi lưu.</Text>
         {job && source && <>
           <View style={styles.imageCard}>
             <View style={styles.iconRow}><ActivityIndicator color={colors.primary}/><Text style={styles.cardTitle}>Đang xử lý ảnh</Text></View>
             <Text style={styles.body}>{status}</Text>
-            {progress !== null && <><View style={styles.progressTrack}><View style={[styles.progressFill,{width: `${progress}%`}]}/></View><Text style={styles.muted}>{progress}% của phương pháp hiện tại</Text></>}
             <Text style={styles.muted}>Giữ ứng dụng mở trong khi nhận diện.</Text>
-            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => { activeJob.current=null;setJob(null);setStatus("");setProgress(null); }}><Text style={styles.secondaryText}>Hủy nhận diện</Text></Pressable>
+            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => { activeJob.current=null;setJob(null);setStatus(""); }}><Text style={styles.secondaryText}>Hủy nhận diện</Text></Pressable>
           </View>
           <WebView
             style={styles.web} source={source} originWhitelist={["*"]}
@@ -340,48 +329,39 @@ export default function OcrProbe() {
               try {
                 const message = JSON.parse(event.nativeEvent.data);
                 if (message.type === "progress") {
-                  setStatus(message.status === "recognizing text" && message.pass
-                    ? "Lượt " + message.pass + "/" + message.total + ": " + String(message.label || "đang nhận diện")
-                    : stageLabel(message.status));
-                  setProgress(message.status === "recognizing text" && typeof message.progress === "number" && Number.isFinite(message.progress)
-                    ? Math.round(Math.max(0, Math.min(1, message.progress)) * 100) : null);
+                  setStatus(stageLabel(message.status));
                 } else if (message.type === "result" && Array.isArray(message.candidates)) {
                   const next: OcrCandidate[] = message.candidates.filter((candidate: unknown): candidate is OcrCandidate => {
                     if (!candidate || typeof candidate !== "object") return false;
                     const value = candidate as OcrCandidate;
-                    return typeof value.id === "string" && typeof value.label === "string" && typeof value.text === "string" && typeof value.confidence === "number";
+                    return typeof value.text === "string" && typeof value.confidence === "number";
                   }).slice(0, 4);
                   activeJob.current = null;
-                  if (!next.length || next.every(candidate => !candidate.text.trim())) {setJob(null);setProgress(null);setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại.");return;}
+                  if (!next.length || next.every((candidate: OcrCandidate) => !candidate.text.trim())) {setJob(null);setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại.");return;}
                   resultScroll.current = true;
-                  setSampleResult(job.source === "sample");
-                  setElapsed((Date.now() - job.started) / 1000);
-                  setProcessedSize({ width: Number(message.width) || job.width, height: Number(message.height) || job.height });
-                  setCandidates(next); setSelectedCandidateIndex(0); setDrafts([]); setParseWarnings([]); setJob(null);
+                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setParseWarnings([]); setJob(null);
                 } else if (message.type === "error") fail(job);
               } catch { fail(job); }
             }}
           />
         </>}
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-        {candidates.length > 0 && <View style={styles.empty} onLayout={event => {if(resultScroll.current){resultScroll.current=false;scroll.current?.scrollTo({y:event.nativeEvent.layout.y,animated:true});}}}>
-          <Text accessibilityRole="header" style={styles.heading}>Kiểm tra kết quả nhận diện</Text>
-          {sampleResult && <Text style={styles.warning}>Ảnh mẫu chỉ dùng thử OCR, không dùng điều trị và không lưu thuốc vào hồ sơ.</Text>}
-          <Text style={styles.muted}>Độ tin cậy là chỉ số kỹ thuật của Tesseract, không phải xác suất thuốc được nhận diện đúng.</Text>
-          <View style={styles.candidateList}>
-            {candidates.map((candidate, index) => <Pressable key={candidate.id} accessibilityRole="button"
-              style={[styles.candidateButton, selectedCandidateIndex === index && styles.candidateButtonActive]}
-              disabled={saving} onPress={() => { setSelectedCandidateIndex(index); setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); }}>
-              <Text style={styles.candidateText}>Kết quả {index + 1}</Text><Text style={styles.muted}>{candidate.confidence}%</Text>
+        {candidates.length > 0 && selectedCandidate && <View style={styles.empty} onLayout={event => {if(resultScroll.current){resultScroll.current=false;scroll.current?.scrollTo({y:event.nativeEvent.layout.y,animated:true});}}}>
+          <Text accessibilityRole="header" style={styles.heading}>Kiểm tra nội dung đơn thuốc</Text>
+          <Text style={styles.muted}>Vui lòng đối chiếu nội dung nhận diện với ảnh gốc. Nếu thông tin chưa rõ, hãy kiểm tra lại trên đơn thuốc hoặc bao bì.</Text>
+          <Text style={styles.fieldLabel}>Nội dung đọc được từ ảnh</Text>
+          <Text selectable style={styles.body}>{selectedCandidate.text.trim() || "Chưa đọc được nội dung từ ảnh."}</Text>
+          {candidates.length > 1 && <View style={styles.alternativeResults}>
+            <Pressable accessibilityRole="button" accessibilityState={{expanded:alternativeResultsOpen}} style={styles.alternativeToggle} onPress={() => setAlternativeResultsOpen(value => !value)}>
+              <Text style={styles.alternativeToggleText}>{alternativeResultsOpen ? "Ẩn các cách đọc khác" : "Nội dung chưa đúng? Xem cách đọc khác"}</Text>
+              {alternativeResultsOpen ? <ChevronDown size={19} color={colors.primaryDark}/> : <ChevronRight size={19} color={colors.primaryDark}/>}
+            </Pressable>
+            {alternativeResultsOpen && candidates.map((candidate,index) => index !== selectedCandidateIndex && <Pressable key={index} accessibilityRole="button" style={styles.alternativeOption} onPress={() => {setSelectedCandidateIndex(index);setAlternativeResultsOpen(false);setDrafts([]);setSourceNameLines([]);setNameConfirmed([]);setParseWarnings([]);}}>
+              <Text style={styles.alternativeTitle}>Cách đọc khác {index + 1}</Text>
+              <Text style={styles.muted} numberOfLines={3}>{candidate.text.trim() || "Chưa đọc được nội dung."}</Text>
             </Pressable>)}
-          </View>
-          {selectedCandidate && <>
-            <Text style={styles.heading}>{selectedCandidate.label}</Text>
-            <Text style={styles.body}>Thời gian: {elapsed?.toFixed(1)} giây</Text>
-            <Text style={styles.muted}>Ảnh OCR: {processedSize?.width} × {processedSize?.height} px</Text>
-            <Text selectable style={styles.body}>{selectedCandidate.text.trim() || "Không nhận diện được chữ."}</Text>
-            <Pressable accessibilityRole="button" disabled={saving || !selectedCandidate.text.trim()} style={[styles.primary,(saving || !selectedCandidate.text.trim())&&styles.disabled]} onPress={analyzeSelectedText}><Text style={styles.primaryText}>Phân tích thành danh sách thuốc</Text></Pressable>
-          </>}
+          </View>}
+          <Pressable accessibilityRole="button" disabled={saving || !selectedCandidate.text.trim()} style={[styles.primary,(saving || !selectedCandidate.text.trim())&&styles.disabled]} onPress={analyzeSelectedText}><Text style={styles.primaryText}>Tiếp tục kiểm tra thông tin thuốc</Text></Pressable>
         </View>}
         {drafts.length > 0 && <View style={styles.empty}>
           <Text style={styles.heading}>Kiểm tra {drafts.length} mục thuốc</Text>
@@ -445,10 +425,9 @@ export default function OcrProbe() {
           <Text style={styles.muted}>{family
             ? "Khi gửi, mỗi thuốc sẽ thành một đề xuất riêng. Người cao tuổi phải duyệt trước khi thuốc được thêm chính thức."
             : "Khi lưu, tất cả mục thuốc hợp lệ sẽ được thêm cùng một giao dịch. Bạn cần kiểm tra từng trường trước khi xác nhận."}</Text>
-          <Pressable accessibilityRole="button" disabled={saving || picking || !canSave || !user || !profile || !seniorUid || sampleResult || !selected || previewFailed} style={[styles.primary, (saving || picking || !canSave || sampleResult || !selected || previewFailed || !user || !profile || !seniorUid) && styles.disabled]} onPress={() => void saveReviewedDrafts()}>
+          <Pressable accessibilityRole="button" disabled={saving || picking || !canSave || !user || !profile || !seniorUid || !selected || previewFailed} style={[styles.primary, (saving || picking || !canSave || !selected || previewFailed || !user || !profile || !seniorUid) && styles.disabled]} onPress={() => void saveReviewedDrafts()}>
             {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>{family ? "Gửi đề xuất thuốc" : "Xác nhận và thêm thuốc"}</Text>}
           </Pressable>
-          {sampleResult && <Text style={styles.muted}>Không lưu dữ liệu thuốc từ ảnh mẫu tích hợp.</Text>}
           {!canSave && <Text style={styles.muted}>Chưa thể lưu: hãy hoàn thiện thông tin, chọn giờ uống và xác nhận đã đối chiếu tên của từng thuốc với ảnh gốc.</Text>}
         </View>}
       </ScrollView>
@@ -500,7 +479,6 @@ const styles = StyleSheet.create({
   emptyImage:{minHeight:108,borderWidth:1,borderStyle:"dashed",borderColor:colors.border,borderRadius:12,backgroundColor:colors.background,padding:12,alignItems:"center",justifyContent:"center",gap:6},
   pickActions:{flexDirection:"row",flexWrap:"wrap",gap:10},pickButton:{flexGrow:1,flexBasis:120,minHeight:54,backgroundColor:colors.primaryDark,borderRadius:12,padding:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},pickText:{flexShrink:1,color:colors.white,fontSize:16,fontWeight:"700",textAlign:"center"},
   removeImage:{minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},iconPrimary:{flexDirection:"row",gap:8},ocrHint:{fontSize:14,color:colors.muted,textAlign:"center"},
-  progressTrack:{height:8,borderRadius:8,overflow:"hidden",backgroundColor:colors.soft},progressFill:{height:8,backgroundColor:colors.primary},
   heading: { fontSize: 18, fontWeight: "700", color: colors.text },
   body: { fontSize: 16, lineHeight: 24, color: colors.text },
   muted: { fontSize: 14, lineHeight: 20, color: colors.muted },
@@ -517,10 +495,11 @@ const styles = StyleSheet.create({
   primaryText: { flexShrink:1, color: "white", fontSize: 16, fontWeight: "700", textAlign: "center" },
   preview: { width: "100%", height: 320, backgroundColor: colors.background, borderRadius: 12 },
   empty: { backgroundColor: "white", borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, gap: 10 },
-  candidateList: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  candidateButton: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, minHeight: 46, paddingHorizontal: 12, justifyContent: "center", gap: 2 },
-  candidateButtonActive: { borderColor: colors.primary, backgroundColor: "#E6F4F1" },
-  candidateText: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  alternativeResults: { gap: 8, paddingTop: 4 },
+  alternativeToggle: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.soft },
+  alternativeToggleText: { flex: 1, color: colors.primaryDark, fontSize: 14, fontWeight: "700" },
+  alternativeOption: { minHeight: 56, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10, gap: 4 },
+  alternativeTitle: { color: colors.text, fontSize: 14, fontWeight: "700" },
   medicationDraftCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, gap: 9 },
   nameConfirmButton: { flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
   nameConfirmButtonActive: { borderColor: colors.primary, backgroundColor: colors.soft },
