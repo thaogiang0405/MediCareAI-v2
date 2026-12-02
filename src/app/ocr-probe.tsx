@@ -346,7 +346,7 @@ export default function OcrProbe() {
                   setProgress(message.status === "recognizing text" && typeof message.progress === "number" && Number.isFinite(message.progress)
                     ? Math.round(Math.max(0, Math.min(1, message.progress)) * 100) : null);
                 } else if (message.type === "result" && Array.isArray(message.candidates)) {
-                  const next = message.candidates.filter((candidate: unknown): candidate is OcrCandidate => {
+                  const next: OcrCandidate[] = message.candidates.filter((candidate: unknown): candidate is OcrCandidate => {
                     if (!candidate || typeof candidate !== "object") return false;
                     const value = candidate as OcrCandidate;
                     return typeof value.id === "string" && typeof value.label === "string" && typeof value.text === "string" && typeof value.confidence === "number";
