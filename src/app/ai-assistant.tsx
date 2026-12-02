@@ -63,7 +63,6 @@ function Owner({profile}:{profile:Profile}){
     return()=>{active=false;unsub();};
   },[family,profile.uid,retry]);
   const selected=connections?.find(c=>c.id===chosen)??connections?.[0];
-  useEffect(()=>{setConnectionStatus("unknown");},[selected?.id]);
   const scope:AssistantScope=family?{seniorUid:selected?.seniorUid??"",connectionId:selected?.id}:{seniorUid:profile.uid};
   function back(){if(router.canGoBack())router.back();else router.replace(family?"/home/family":"/home/senior");}
   const setupError=getAssistantSetupError();
@@ -109,7 +108,7 @@ function Owner({profile}:{profile:Profile}){
           </View>
           {(connections?.length??0)>1&&<Action label={picker?"Đóng":"Đổi hồ sơ"} onPress={()=>setPicker(v=>!v)}/>}
         </View>
-        {picker&&connections?.map(c=><Action key={c.id} label={(selected?.id===c.id?"✓ ":"")+c.seniorDisplayName} onPress={()=>{setChosen(c.id);setPicker(false);}}/>)}
+        {picker&&connections?.map(c=><Action key={c.id} label={(selected?.id===c.id?"✓ ":"")+c.seniorDisplayName} onPress={()=>{setChosen(c.id);setPicker(false);setConnectionStatus("unknown");}}/>)}
         {failure&&<View style={s.row}><Text style={[s.muted,s.flex]}>Chưa xác minh được kết nối từ máy chủ.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></View>}
       </View>}
       <Chat key={profile.uid+":"+scope.seniorUid+":"+(scope.connectionId??"self")} profile={profile} scope={scope} newChatRef={newChatRef} onConnectionStatus={setConnectionStatus}/>
