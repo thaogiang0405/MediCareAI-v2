@@ -67,7 +67,7 @@ function Owner({profile}:{profile:Profile}){
   function back(){if(router.canGoBack())router.back();else router.replace(family?"/home/family":"/home/senior");}
   const setupError=getAssistantSetupError();
   const statusLabel=setupError
-    ? "Chưa cấu hình kết nối AI"
+    ? setupError.includes("chỉ hỗ trợ bản thử nghiệm") ? "Chỉ hỗ trợ trong bản thử nghiệm" : "Chưa cấu hình kết nối AI"
     : connectionStatus==="connecting" ? "Đang kết nối..."
     : connectionStatus==="connected" ? "Lần hỏi gần nhất đã kết nối"
     : connectionStatus==="unavailable" ? "Chưa kết nối được máy tính hỗ trợ"
@@ -449,8 +449,8 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
         if(isCurrent()){add({role:"assistant",text:reply,source:"conversation"});spokenReply=reply;onConnectionStatus("connected");}
       }
     }catch(cause){
-      if(intent.kind==="topic"||intent.kind==="conversation")onConnectionStatus("unavailable");
       if(isCurrent()){
+        if(intent.kind==="topic"||intent.kind==="conversation")onConnectionStatus("unavailable");
         if(!fromCall)setDraft(currentDraft=>currentDraft.trim()?currentDraft:question);
         if(intent.kind==="data"){
           setMessages(items=>items.filter(m=>m.source!=="data"));
