@@ -155,7 +155,7 @@ export default function OcrProbe() {
   function fail(expected: Job) {
     if (activeJob.current !== expected) return;
     activeJob.current = null;
-    setJob(null); setStatus(""); 
+    setJob(null); setStatus("");
     setError("Không thể hoàn tất nhận diện. Kiểm tra Internet, chụp ảnh rõ nét hơn hoặc chọn ảnh khác rồi thử lại.");
   }
 
@@ -270,8 +270,8 @@ export default function OcrProbe() {
             {privacyOpen ? <ChevronDown size={20} color={colors.primaryDark}/> : <ChevronRight size={20} color={colors.primaryDark}/>}
           </Pressable>
           {privacyOpen && <View style={styles.field}>
-            <Text style={styles.body}>Ứng dụng tải bộ nhận diện và dữ liệu ngôn ngữ từ Internet. Ảnh được xử lý trên thiết bị trong WebView; mã nguồn hiện tại không gửi ảnh đến dịch vụ OCR bên ngoài.</Text>
-            <Text style={styles.body}>Khi bạn xác nhận lưu thuốc hoặc gửi đề xuất, ảnh gốc được lưu riêng tư thành các phần dữ liệu trong Firebase Firestore. Chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại ảnh. Ảnh đã lưu từ phiên bản cũ có thể được đọc từ Firebase Storage.</Text>
+            <Text style={styles.body}>Ứng dụng tải bộ nhận diện và dữ liệu ngôn ngữ từ Internet. Ảnh được nhận diện trên thiết bị; ứng dụng không gửi ảnh đến dịch vụ OCR bên ngoài.</Text>
+            <Text style={styles.body}>Khi bạn xác nhận lưu thuốc hoặc gửi đề xuất, ảnh gốc được lưu riêng tư trong hồ sơ trên Firebase Firestore. Chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại ảnh. Ảnh từ các phiên bản cũ có thể được đọc từ Firebase Storage.</Text>
           </View>}
         </View>
 
