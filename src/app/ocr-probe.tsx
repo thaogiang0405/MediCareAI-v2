@@ -365,7 +365,7 @@ export default function OcrProbe() {
         </View>}
         {drafts.length > 0 && <View style={styles.empty}>
           <Text style={styles.heading}>Kiểm tra {drafts.length} mục thuốc</Text>
-          <Text style={styles.warning}>OCR chỉ đọc văn bản, không xác minh được tên thuốc. Hãy đối chiếu từng tên với ảnh đơn thuốc hoặc bao bì. Nếu không đọc chắc chắn, không xác nhận và không lưu. Trường chưa nhận diện được phải tự chọn hoặc nhập; ứng dụng không tự đoán liều hay giờ.</Text>
+          <Text style={styles.warning}>Kết quả nhận diện chỉ là gợi ý, không xác minh được tên thuốc. Hãy đối chiếu từng tên với ảnh đơn thuốc hoặc bao bì. Nếu chưa chắc chắn, vui lòng sửa lại hoặc không lưu mục thuốc đó. Thông tin chưa đọc được cần được kiểm tra và bổ sung; ứng dụng không tự suy đoán liều dùng hay giờ uống.</Text>
           {parseWarnings.map((warning, index) => <Text key={index} style={styles.warning}>{warning}</Text>)}
           {drafts.map((draft, index) => {
             const validation = medicationValidationError(draft);
