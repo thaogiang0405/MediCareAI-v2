@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View,
 } from "react-native";
@@ -34,19 +34,22 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
   const [expandedConnection, setExpandedConnection] = useState<string | null>(null);
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
+  const actionLock = useRef(false);
+  const disconnectPromptOpen = useRef(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     const stop = watchConnections(
       user.uid,
       profile.role,
-      setPeople,
+      value => { setPeople(value); setLoadError(""); },
       error => setLoadError(connectionErrorMessage(error)),
     );
     const stopSlot = family
       ? watchConnectionInviteSlot(
           user.uid,
-          value => { setSlot(value); setSlotReady(true); },
+          value => { setSlot(value); setSlotReady(true); setLoadError(""); },
           error => setLoadError(connectionErrorMessage(error)),
         )
       : undefined;
@@ -60,6 +63,8 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
 
   const busy = busyAction !== null;
   const ready = people !== null && slotReady && !loadError;
+  const normalizedCodeLength = normalizeConnectionCode(code).length;
+  const canCheckCode = ready && !busy && normalizedCodeLength === 8;
   const expiry = slot?.createdAt?.toMillis?.() ?? 0;
   const remainingMs = Math.max(0, expiry + INVITE_TTL - now);
   const active = slot?.status === "active" && remainingMs > 0;
@@ -70,9 +75,17 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
   const personName = (connection: ConnectionRecord) =>
     family ? connection.seniorDisplayName : connection.familyDisplayName;
 
-  async function perform(action: Exclude<BusyAction, null>, task: () => Promise<void>, successText?: string) {
-    if (busy || !ready) return;
+  async function perform(
+    action: Exclude<BusyAction, null>,
+    task: () => Promise<void>,
+    successText?: string,
+    targetConnectionId?: string,
+  ) {
+    // A ref closes the small window before React renders the busy state.
+    if (actionLock.current || busy || !ready) return;
+    actionLock.current = true;
     setBusyAction(action);
+    if (action === "disconnect") setDisconnectingId(targetConnectionId ?? null);
     setNotice(null);
     try {
       await task();
@@ -80,33 +93,51 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
     } catch (error) {
       setNotice({ tone: "error", text: connectionErrorMessage(error) });
     } finally {
+      setDisconnectingId(null);
       setBusyAction(null);
+      actionLock.current = false;
     }
   }
 
   function askDisconnect(connection: ConnectionRecord) {
+    if (busy || actionLock.current || disconnectPromptOpen.current) return;
+    disconnectPromptOpen.current = true;
+    const name = personName(connection);
     Alert.alert(
-      "Hủy kết nối?",
-      "Bạn sẽ hủy kết nối với " + personName(connection) + ". Những kết nối khác vẫn được giữ nguyên.",
+      "Xác nhận hủy kết nối",
+      "Bạn có chắc chắn muốn hủy kết nối với " + name + "?",
       [
-        { text: "Giữ kết nối", style: "cancel" },
+        {
+          text: "Giữ kết nối",
+          style: "cancel",
+          onPress: () => { disconnectPromptOpen.current = false; },
+        },
         {
           text: "Hủy kết nối",
           style: "destructive",
-          onPress: () => void perform(
-            "disconnect",
-            () => disconnectConnection(user, profile, connection.id),
-            "Đã hủy kết nối với " + personName(connection) + ".",
-          ),
+          onPress: () => {
+            disconnectPromptOpen.current = false;
+            void perform(
+              "disconnect",
+              () => disconnectConnection(user, profile, connection.id),
+              "Đã hủy kết nối với " + name + ".",
+              connection.id,
+            );
+          },
         },
       ],
+      { cancelable: true, onDismiss: () => { disconnectPromptOpen.current = false; } },
     );
   }
 
   function checkCode() {
+    const normalizedCode = normalizeConnectionCode(code);
+    if (normalizedCode.length !== 8 || actionLock.current || busy || !ready) return;
+    setCode(normalizedCode);
     setPreview(null);
+    setNotice(null);
     void perform("check", async () => {
-      const result = await getConnectionInvitePreview(user, profile, code);
+      const result = await getConnectionInvitePreview(user, profile, normalizedCode);
       setPreview(result);
     });
   }
@@ -196,7 +227,7 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
                   <Text style={styles.avatarText}>{name.trim().charAt(0).toUpperCase() || "?"}</Text>
                 </View>
                 <View style={styles.personCopy}>
-                  <Text style={styles.personName} numberOfLines={1}>{name}</Text>
+                  <Text style={styles.personName}>{name}</Text>
                   <View style={styles.statusRow}>
                     <View style={styles.statusDot} />
                     <Text style={styles.connectedText}>Đã kết nối</Text>
@@ -208,7 +239,7 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
               {expanded && (
                 <View style={styles.detailBox}>
                   <Text style={styles.detailText}>
-                    Vai trò: {family ? "Người cao tuổi bạn chăm sóc" : "Người thân chăm sóc bạn"}
+                    {family ? "Vai trò người được chăm sóc" : "Vai trò người thân"}: {family ? "Người cao tuổi bạn chăm sóc" : "Người thân chăm sóc bạn"}
                   </Text>
                   <Text style={styles.detailText}>
                     Kết nối từ: {connection.connectedAt?.toDate?.().toLocaleDateString("vi-VN") ?? "Đang cập nhật"}
@@ -219,12 +250,20 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
               <View style={styles.personActions}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={"Hủy kết nối với " + name}
+                  accessibilityLabel={disconnectingId === connection.id ? "Đang hủy kết nối với " + name : "Hủy kết nối với " + name}
+                  accessibilityState={{ disabled: busy, busy: disconnectingId === connection.id }}
                   disabled={busy}
-                  style={[styles.disconnectButton, busy && styles.disabled]}
+                  style={[styles.disconnectButton, busy && styles.disconnectButtonDisabled]}
                   onPress={() => askDisconnect(connection)}
                 >
-                  <Text style={styles.disconnectText}>Hủy kết nối</Text>
+                  {disconnectingId === connection.id ? (
+                    <View style={styles.buttonLoading}>
+                      <ActivityIndicator size="small" color="#A3342B" />
+                      <Text style={[styles.disconnectText, styles.disconnectTextDisabled]}>Đang hủy...</Text>
+                    </View>
+                  ) : (
+                    <Text style={[styles.disconnectText, busy && styles.disconnectTextDisabled]}>Hủy kết nối</Text>
+                  )}
                 </Pressable>
               </View>
             </View>
@@ -329,8 +368,10 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
             <Text style={styles.stepText}>3. Kiểm tra tên người thân rồi xác nhận.</Text>
           </View>
 
+          <Text style={styles.inputLabel}>Mã kết nối (8 ký tự)</Text>
           <TextInput
-            accessibilityLabel="Mã kết nối gồm 8 ký tự"
+            accessibilityLabel="Mã kết nối (8 ký tự)"
+            accessibilityHint="Nhập hoặc dán mã do người thân gửi. Có thể dùng chữ hoa hoặc chữ thường."
             value={code}
             editable={!busy}
             onChangeText={value => {
@@ -340,22 +381,32 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
             }}
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={8}
             placeholder="Ví dụ: ABCD2345"
             placeholderTextColor={colors.muted}
+            returnKeyType="done"
             style={styles.input}
           />
           <Text style={styles.hint}>Mã gồm đúng 8 chữ cái hoặc chữ số. Không phân biệt chữ hoa và chữ thường.</Text>
 
           <Pressable
             accessibilityRole="button"
-            disabled={busy || !ready || code.length !== 8}
-            style={[styles.primaryButton, (busy || !ready || code.length !== 8) && styles.disabled]}
+            accessibilityState={{ disabled: !canCheckCode || busyAction === "check", busy: busyAction === "check" }}
+            disabled={!canCheckCode}
+            style={[
+              styles.primaryButton,
+              styles.checkButton,
+              canCheckCode || busyAction === "check" ? styles.checkButtonReady : styles.checkButtonDisabled,
+            ]}
             onPress={checkCode}
           >
-            {busyAction === "check"
-              ? <View style={styles.buttonLoading}><ActivityIndicator color={colors.white} /><Text style={styles.primaryButtonText}>Đang kiểm tra mã...</Text></View>
-              : <Text style={styles.primaryButtonText}>Kiểm tra mã</Text>}
+            {busyAction === "check" ? (
+              <View style={styles.buttonLoading}>
+                <ActivityIndicator color={colors.white} />
+                <Text style={styles.primaryButtonText}>Đang kiểm tra mã...</Text>
+              </View>
+            ) : (
+              <Text style={[styles.primaryButtonText, !canCheckCode && styles.checkButtonDisabledText]}>Kiểm tra mã</Text>
+            )}
           </Pressable>
 
           {preview && (
@@ -410,56 +461,56 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   sectionCard: {
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 18, padding: 14, gap: 12,
+    borderRadius: 18, padding: 16, gap: 14,
   },
   sectionHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   headingCopy: { flex: 1, gap: 3 },
   sectionTitle: { color: colors.text, fontSize: 18, lineHeight: 24, fontWeight: "800" },
-  sectionDescription: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  sectionDescription: { color: colors.muted, fontSize: 15, lineHeight: 22 },
   countBadge: {
-    minWidth: 34, height: 34, borderRadius: 12, backgroundColor: colors.soft,
+    minWidth: 38, height: 38, borderRadius: 12, backgroundColor: colors.soft,
     alignItems: "center", justifyContent: "center", paddingHorizontal: 8,
   },
   countText: { color: colors.primaryDark, fontSize: 15, fontWeight: "800" },
-  loadingRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 8 },
-  mutedText: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  emptyState: { backgroundColor: colors.background, borderRadius: 13, padding: 13, gap: 4 },
-  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: "800" },
-  personCard: { backgroundColor: colors.background, borderRadius: 14, padding: 10, gap: 8 },
-  personMain: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 46 },
+  loadingRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingVertical: 10 },
+  mutedText: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  emptyState: { backgroundColor: colors.background, borderRadius: 13, padding: 14, gap: 6 },
+  emptyTitle: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: "800" },
+  personCard: { backgroundColor: colors.background, borderRadius: 14, padding: 12, gap: 10 },
+  personMain: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 },
   avatar: {
-    width: 38, height: 38, borderRadius: 13, backgroundColor: colors.soft,
+    width: 44, height: 44, borderRadius: 14, backgroundColor: colors.soft,
     alignItems: "center", justifyContent: "center",
   },
   avatarText: { color: colors.primaryDark, fontSize: 17, fontWeight: "800" },
-  personCopy: { flex: 1, gap: 4 },
-  personName: { color: colors.text, fontSize: 16, lineHeight: 21, fontWeight: "800" },
+  personCopy: { flex: 1, minWidth: 0, gap: 4 },
+  personName: { color: colors.text, fontSize: 18, lineHeight: 25, fontWeight: "800" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#16834A" },
-  connectedText: { color: "#176B3A", fontSize: 12, fontWeight: "700" },
-  expandIcon: { color: colors.muted, fontSize: 20, paddingHorizontal: 5 },
-  detailBox: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8, gap: 4 },
-  detailText: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  connectedText: { color: "#176B3A", fontSize: 14, lineHeight: 19, fontWeight: "700" },
+  expandIcon: { color: colors.muted, fontSize: 23, paddingHorizontal: 7 },
+  detailBox: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, gap: 6 },
+  detailText: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   personActions: { alignItems: "flex-end" },
   disconnectButton: {
-    minHeight: 44, justifyContent: "center", paddingHorizontal: 12,
+    minHeight: 48, minWidth: 120, justifyContent: "center", paddingHorizontal: 14,
     borderRadius: 11, borderWidth: 1, borderColor: "#E8C9C6", backgroundColor: colors.surface,
   },
-  disconnectText: { color: "#A3342B", fontSize: 13, fontWeight: "700" },
-  stepsBox: { backgroundColor: colors.soft, borderRadius: 13, padding: 11, gap: 5 },
-  stepsTitle: { color: colors.primaryDark, fontSize: 13, fontWeight: "800", marginBottom: 1 },
-  stepText: { color: colors.text, fontSize: 13, lineHeight: 19 },
+  disconnectText: { color: "#A3342B", fontSize: 15, lineHeight: 21, fontWeight: "700" },
+  stepsBox: { backgroundColor: colors.soft, borderRadius: 13, padding: 14, gap: 7 },
+  stepsTitle: { color: colors.primaryDark, fontSize: 15, lineHeight: 21, fontWeight: "800", marginBottom: 1 },
+  stepText: { color: colors.text, fontSize: 15, lineHeight: 22 },
   inviteCard: { backgroundColor: colors.soft, borderRadius: 14, padding: 12, gap: 8 },
   inviteTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 },
   activeBadge: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start" },
-  activeText: { color: "#176B3A", fontSize: 12, fontWeight: "800" },
-  expiryText: { color: colors.primaryDark, fontSize: 12, fontWeight: "800" },
+  activeText: { color: "#176B3A", fontSize: 14, lineHeight: 19, fontWeight: "800" },
+  expiryText: { color: colors.primaryDark, fontSize: 14, lineHeight: 19, fontWeight: "800" },
   code: { color: colors.text, fontSize: 28, lineHeight: 36, fontWeight: "900", letterSpacing: 4 },
   copyButton: {
-    minHeight: 44, borderRadius: 11, borderWidth: 1, borderColor: colors.border,
+    minHeight: 48, borderRadius: 11, borderWidth: 1, borderColor: colors.border,
     backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", paddingHorizontal: 12,
   },
-  copyText: { color: colors.primaryDark, fontSize: 14, fontWeight: "800" },
+  copyText: { color: colors.primaryDark, fontSize: 16, lineHeight: 22, fontWeight: "800" },
   codeIcon: {
     width: 34, height: 34, borderRadius: 12, backgroundColor: colors.soft,
     alignItems: "center", justifyContent: "center",
@@ -478,25 +529,32 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF0EF", borderColor: "#F0C7C3", borderWidth: 1, borderRadius: 12, padding: 11,
   },
   noticeIcon: { color: colors.primaryDark, fontSize: 15, lineHeight: 20, fontWeight: "900" },
-  noticeText: { color: colors.text, flex: 1, fontSize: 13, lineHeight: 19 },
+  noticeText: { color: colors.text, flex: 1, fontSize: 15, lineHeight: 22 },
   retryButton: {
-    minHeight: 40, alignSelf: "flex-start", justifyContent: "center",
+    minHeight: 48, alignSelf: "flex-start", justifyContent: "center",
     borderRadius: 10, paddingHorizontal: 10, backgroundColor: colors.surface,
   },
-  retryText: { color: colors.primaryDark, fontSize: 13, fontWeight: "800" },
+  retryText: { color: colors.primaryDark, fontSize: 15, lineHeight: 21, fontWeight: "800" },
   primaryButton: {
-    minHeight: 48, borderRadius: 13, backgroundColor: colors.primary,
+    minHeight: 52, borderRadius: 13, backgroundColor: colors.primary,
     alignItems: "center", justifyContent: "center", paddingHorizontal: 14, paddingVertical: 10,
   },
-  primaryButtonText: { color: colors.white, fontSize: 15, lineHeight: 20, fontWeight: "800", textAlign: "center" },
+  primaryButtonText: { color: colors.white, fontSize: 16, lineHeight: 22, fontWeight: "800", textAlign: "center" },
   buttonLoading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  hint: { color: colors.muted, fontSize: 14, lineHeight: 21 },
+  inputLabel: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: "800" },
   input: {
-    minHeight: 52, backgroundColor: colors.background, borderColor: colors.border,
+    minHeight: 60, backgroundColor: colors.background, borderColor: colors.border,
     borderWidth: 1, borderRadius: 13, paddingHorizontal: 14, color: colors.text,
-    fontSize: 19, fontWeight: "800", letterSpacing: 2,
+    fontSize: 20, fontWeight: "800", letterSpacing: 2,
   },
-  previewCard: { backgroundColor: colors.background, borderRadius: 14, padding: 12, gap: 8 },
-  previewLabel: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  previewCard: { backgroundColor: colors.background, borderRadius: 14, padding: 14, gap: 10 },
+  previewLabel: { color: colors.muted, fontSize: 14, lineHeight: 20, fontWeight: "700" },
+  checkButton: { minHeight: 52 },
+  checkButtonReady: { backgroundColor: colors.primaryDark, opacity: 1 },
+  checkButtonDisabled: { backgroundColor: "#E7ECEE", borderWidth: 1, borderColor: colors.border, opacity: 1 },
+  checkButtonDisabledText: { color: "#52656B" },
+  disconnectButtonDisabled: { backgroundColor: "#F4F6F7", borderColor: colors.border },
+  disconnectTextDisabled: { color: "#52656B" },
   disabled: { opacity: 0.55 },
 });
