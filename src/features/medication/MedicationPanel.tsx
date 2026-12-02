@@ -492,7 +492,7 @@ function MedicationContent({
         <>
           {(!compact || view === "medications") && (
             <>
-              {!seniorPage && __DEV__ && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc (thử nghiệm)</Text></Pressable>}
+              {!seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc</Text></Pressable>}
               {!seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>}
               {!detailOpen && !!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
             </>
@@ -605,7 +605,7 @@ function MedicationContent({
             <>
           {seniorPage && !detailOpen && <>
             <Pressable accessibilityRole="button" disabled={busy} style={styles.primaryButton} onPress={openCreate}><View style={styles.inlineAction}><Plus size={20} color={colors.white}/><Text style={styles.primaryText}>Thêm thuốc</Text></View></Pressable>
-            {__DEV__ && <Pressable accessibilityRole="button" disabled={busy} style={styles.seniorAction} onPress={() => router.push({pathname:"/ocr-probe",params:{seniorUid:selectedSeniorUid}})}><View style={styles.inlineAction}><Camera size={20} color={colors.primary}/><Text style={styles.seniorActionText}>Thêm từ ảnh đơn thuốc</Text></View><Text style={styles.muted}>Thử nghiệm OCR · Kiểm tra kết quả trước khi lưu.</Text></Pressable>}
+            <Pressable accessibilityRole="button" disabled={busy} style={styles.seniorAction} onPress={() => router.push({pathname:"/ocr-probe",params:{seniorUid:selectedSeniorUid}})}><View style={styles.inlineAction}><Camera size={20} color={colors.primary}/><Text style={styles.seniorActionText}>Nhập thuốc từ ảnh đơn thuốc</Text></View><Text style={styles.muted}>Chụp hoặc chọn ảnh, kiểm tra thông tin rồi xác nhận lưu.</Text></Pressable>
           </>}
           {!detailOpen && <View style={styles.tabs}>
             <Pressable onPress={() => setTab("active")} style={[styles.tab, tab === "active" && styles.tabActive]}>
