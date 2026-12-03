@@ -8,7 +8,7 @@ import type { User } from "firebase/auth";
 import { useAuth } from "@/features/auth/AuthProvider";
 import type { Profile } from "@/features/profile/profile";
 import { connectionErrorMessage, createConnectionInvite, disconnectConnection, INVITE_TTL, watchConnections, watchConnectionInviteSlot, type ConnectionInviteSlot, type ConnectionRecord } from "@/features/connection/connection";
-import { bindInvitePress, invitePresentation, parseRequestedUid } from "@/features/connection/caregiverSelection";
+import { invitePresentation, parseRequestedUid } from "@/features/connection/caregiverSelection";
 import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import { colors } from "@/theme";
 
@@ -235,8 +235,8 @@ function FamilyPeople({ user, profile, initialId }: { user: User; profile: Profi
             <Text style={s.heading}>Còn {formatRemaining(invite.remainingMs)}</Text>
             <Text style={s.muted}>Hết hạn lúc {new Date(slot.createdAt.toMillis() + INVITE_TTL).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit"})}</Text>
             <View style={s.quickRow}>
-              <Button secondary label={busy === "copy" ? "Đang sao chép..." : "Sao chép mã"} icon={<Copy size={20} color={colors.primaryDark}/>} onPress={bindInvitePress(shareCode, true)} disabled={!!busy} flex/>
-              <Button secondary label="Chia sẻ mã" icon={<Share2 size={20} color={colors.primaryDark}/>} onPress={bindInvitePress(shareCode, false)} disabled={!!busy} flex/>
+              <Button secondary label={busy === "copy" ? "Đang sao chép..." : "Sao chép mã"} icon={<Copy size={20} color={colors.primaryDark}/>} onPressTime={pressedAt => shareCode(true, pressedAt)} disabled={!!busy} flex/>
+              <Button secondary label="Chia sẻ mã" icon={<Share2 size={20} color={colors.primaryDark}/>} onPressTime={pressedAt => shareCode(false, pressedAt)} disabled={!!busy} flex/>
             </View>
           </View> : <View style={s.card}><Text style={s.body}>{invite.state === "expired" ? "Mã đã hết hạn. Hãy tạo mã mới để tiếp tục." : invite.state === "used" ? "Mã đã được sử dụng để xác nhận kết nối." : invite.state === "revoked" ? "Mã đã bị vô hiệu hóa." : invite.state === "unknown" ? "Chưa xác định được thời hạn mã. Hãy tải lại trạng thái." : "Bạn chưa tạo mã kết nối."}</Text>
             {invite.state === "unknown" && <Button secondary label="Tải lại trạng thái mã" onPress={reload} disabled={!!busy}/>}</View>}
@@ -253,8 +253,8 @@ function PersonIdentity({person}: {person: ConnectionRecord}) {
   const name = person.seniorDisplayName.trim() || "Người cao tuổi";
   return <View style={[s.row, s.flex]}><View style={s.avatar}><Text style={s.avatarText}>{name.charAt(0).toUpperCase()}</Text></View><View style={s.flex}><Text style={s.name}>{name}</Text><View style={s.row}><View style={s.dot}/><Text style={s.connected}>Đã kết nối</Text></View></View></View>;
 }
-function Button({label, onPress, icon, disabled = false, secondary = false, flex = false, loading: spinning = false, accessibilityLabel}: {label: string; onPress: () => void; icon?: ReactNode; disabled?: boolean; secondary?: boolean; flex?: boolean; loading?: boolean; accessibilityLabel?: string}) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{disabled, busy: spinning}} disabled={disabled} onPress={onPress} style={({pressed}) => [s.button, secondary && s.secondary, flex && s.buttonFlex, disabled && s.disabled, spinning && s.spinning, pressed && s.pressed]}>
+function Button({label, onPress, onPressTime, icon, disabled = false, secondary = false, flex = false, loading: spinning = false, accessibilityLabel}: {label: string; onPress: () => void; onPressTime?: (pressedAt: number) => void; icon?: ReactNode; disabled?: boolean; secondary?: boolean; flex?: boolean; loading?: boolean; accessibilityLabel?: string}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{disabled, busy: spinning}} disabled={disabled} onPress={onPressTime ? () => onPressTime(Date.now()) : onPress} style={({pressed}) => [s.button, secondary && s.secondary, flex && s.buttonFlex, disabled && s.disabled, spinning && s.spinning, pressed && s.pressed]}>
     {spinning ? <ActivityIndicator color={colors.white}/> : icon}<Text style={[s.buttonText, secondary && s.link, disabled && !spinning && s.disabledText]}>{label}</Text>
   </Pressable>;
 }
