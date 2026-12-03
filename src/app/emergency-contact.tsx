@@ -102,6 +102,10 @@ export default function EmergencyContactScreen() {
   ) ?? null;
 
   async function save() {
+    if (!user || !profile || profile.role !== "senior") {
+      Alert.alert("Phiên đăng nhập", "Vui lòng đăng nhập lại để lưu liên hệ khẩn cấp.");
+      return;
+    }
     if (!selectedConnection) {
       Alert.alert("Chọn người thân", "Vui lòng chọn một người thân đang kết nối.");
       return;
@@ -485,6 +489,13 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 35,
     fontWeight: "800",
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: "900",
+    textAlign: "center",
   },
   secondaryButton: {
     minHeight: 52,
