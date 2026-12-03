@@ -140,21 +140,23 @@ export async function disconnectConnection(user: User, profile: Profile, connect
   });
 }
 export function watchConnections(uid: string, role: Profile["role"],
-  onValue: (value: ConnectionRecord[]) => void, onError: (error: Error) => void): Unsubscribe {
+  onValue: (value: ConnectionRecord[]) => void, onError: (error: Error) => void,
+  onUnverified?: () => void): Unsubscribe {
   const q = query(collection(database(), "connections"), where(role === "family" ? "familyUid" : "seniorUid", "==", uid));
   return onSnapshot(q, { includeMetadataChanges: true }, snap => {
-    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) { onUnverified?.(); return; }
     onValue(snap.docs.map(d => ({ ...d.data(), id: d.id }) as ConnectionRecord)
       .filter(c => c.status === "connected")
       .sort((a,b) => b.connectedAt.toMillis() - a.connectedAt.toMillis()));
   }, onError);
 }
 export function watchConnectionInviteSlot(uid: string,
-  onValue: (value: ConnectionInviteSlot | null) => void, onError: (error: Error) => void): Unsubscribe {
+  onValue: (value: ConnectionInviteSlot | null) => void, onError: (error: Error) => void,
+  onUnverified?: () => void): Unsubscribe {
   return onSnapshot(doc(database(), "connectionInviteSlots", uid), { includeMetadataChanges: true }, snap => {
     if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
       onValue(snap.exists() ? snap.data() as ConnectionInviteSlot : null);
-    }
+    } else onUnverified?.();
   }, onError);
 }
 export function connectionErrorMessage(error: unknown) {

@@ -1,4 +1,5 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { parseRequestedUid } from "@/features/connection/caregiverSelection";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronLeft } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,6 +10,8 @@ import { colors } from "@/theme";
 
 export default function CaregiverMedicationsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ seniorUid?: string | string[] }>();
+  const requestedUid = parseRequestedUid(params.seniorUid);
   const { user, profile } = useAuth();
   if (!user || profile?.role !== "family") return null;
   return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
@@ -21,9 +24,9 @@ export default function CaregiverMedicationsScreen() {
         <Text style={s.title}>Quản lý thuốc</Text>
       </View>
       <ScrollView style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <MedicationPanel/>
+        <MedicationPanel requestedSeniorUid={requestedUid}/>
       </ScrollView>
-      <CaregiverBottomNav active="medication"/>
+      <CaregiverBottomNav active="medication" subpage={!!requestedUid}/>
     </View>
   </SafeAreaView>;
 }

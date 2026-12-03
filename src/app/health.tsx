@@ -13,7 +13,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { parseRequestedUid, selectRequestedConnection } from "@/features/connection/caregiverSelection";
 import type { User } from "firebase/auth";
 import { useAuth } from "@/features/auth/AuthProvider";
 import type { Profile } from "@/features/profile/profile";
@@ -151,7 +152,9 @@ function MetricTrendChart({
 
 export default function HealthScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ seniorUid?: string | string[] }>();
   const { user, profile } = useAuth();
+  const requestedUid = profile?.role === "family" ? parseRequestedUid(params.seniorUid) : "";
 
   if (!user || !profile) return null;
 
@@ -172,18 +175,18 @@ export default function HealthScreen() {
             </Pressable>
             <Text style={styles.headerTitle}>Theo dõi sức khỏe</Text>
           </View>
-          <HealthContent key={user.uid} user={user} profile={profile} />
+          <HealthContent key={user.uid + ":" + requestedUid} user={user} profile={profile} requestedUid={requestedUid} />
         </View>
-        {profile.role === "family" && <CaregiverBottomNav active="health" />}
+        {profile.role === "family" && <CaregiverBottomNav active="health" subpage={!!requestedUid} />}
       </View>
     </SafeAreaView>
   );
 }
 
-function HealthContent({ user, profile }: { user: User; profile: Profile }) {
+function HealthContent({ user, profile, requestedUid }: { user: User; profile: Profile; requestedUid: string }) {
   const family = profile.role === "family";
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
-  const [chosenUid, setChosenUid] = useState("");
+  const [chosenUid, setChosenUid] = useState(requestedUid);
   const [connectionError, setConnectionError] = useState("");
   const [recordSnapshot, setRecordSnapshot] = useState<{
     ownerUid: string;
@@ -206,22 +209,28 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
       items => {
         setConnections(items);
         setConnectionError("");
-        setChosenUid(current =>
+        setChosenUid(current => requestedUid || (
           items.some(item => item.seniorUid === current)
             ? current
-            : items[0]?.seniorUid ?? "",
-        );
+            : items[0]?.seniorUid ?? ""
+        ));
       },
       () => {
         setConnections(null);
         setConnectionError("Không thể tải danh sách kết nối. Hãy kiểm tra mạng và thử lại.");
         setChosenUid("");
       },
+      requestedUid ? () => {
+        setConnections(null);
+        setConnectionError("Chưa xác minh được kết nối. Vui lòng kiểm tra mạng.");
+      } : undefined,
     );
-  }, [family, user.uid]);
+  }, [family, user.uid, requestedUid]);
 
   const selectedConnection = family
-    ? connections?.find(item => item.seniorUid === chosenUid) ?? connections?.[0]
+    ? requestedUid
+      ? selectRequestedConnection(connections, user.uid, requestedUid)
+      : connections?.find(item => item.seniorUid === chosenUid) ?? connections?.[0]
     : undefined;
   const ownerUid = family ? selectedConnection?.seniorUid ?? "" : user.uid;
   const ownerName = family ? selectedConnection?.seniorDisplayName ?? "" : profile.fullName;
@@ -368,7 +377,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
 
         {family && (
           <View style={styles.selectorSection}>
-            <Text style={styles.sectionTitle}>Chọn người thân</Text>
+            <Text style={styles.sectionTitle}>{requestedUid ? "Hồ sơ đang theo dõi" : "Chọn người thân"}</Text>
             {connections === null ? (
               <View style={styles.loadingRow}>
                 <ActivityIndicator color={colors.primary} />
@@ -378,7 +387,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
               <Text style={styles.emptyText}>Bạn chưa có người cao tuổi đang kết nối.</Text>
             ) : (
               <View style={styles.personList}>
-                {connections.map(item => (
+                {connections.filter(item => !requestedUid || item.seniorUid === requestedUid).map(item => (
                   <Pressable
                     key={item.id}
                     accessibilityRole="button"
@@ -398,6 +407,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
               </View>
             )}
             {!!connectionError && <Text style={styles.errorText}>{connectionError}</Text>}
+            {!!requestedUid && connections !== null && !selectedConnection && <Text style={styles.errorText}>Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.</Text>}
           </View>
         )}
 

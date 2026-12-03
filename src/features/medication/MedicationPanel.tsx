@@ -11,6 +11,7 @@ import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
 import SeniorMedicationDetail from "./SeniorMedicationDetail";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
+import { selectRequestedConnection } from "@/features/connection/caregiverSelection";
 import {
   createMedicationRequest, deleteMedication, medicationErrorMessage,
   reactivateMedication, reviewMedicationRequest, saveMedication, stopMedication,
@@ -38,23 +39,26 @@ export default function MedicationPanel({
   compact = false,
   view = "medications",
   detailId = null,
+  requestedSeniorUid = "",
   onDetailChange,
 }: {
   compact?: boolean;
   view?: MedicationPanelView;
   detailId?: string | null;
+  requestedSeniorUid?: string;
   onDetailChange?: (id: string | null) => void;
 } = {}) {
   const { user, profile } = useAuth();
   if (!user || !profile) return null;
   return (
     <MedicationContent
-      key={user.uid}
+      key={user.uid + ":" + (profile.role === "family" ? requestedSeniorUid : "")}
       user={user}
       profile={profile}
       compact={compact}
       view={view}
       detailId={detailId}
+      requestedSeniorUid={profile.role === "family" ? requestedSeniorUid : ""}
       onDetailChange={onDetailChange}
     />
   );
@@ -66,6 +70,7 @@ function MedicationContent({
   compact,
   view,
   detailId,
+  requestedSeniorUid,
   onDetailChange,
 }: {
   user: User;
@@ -73,6 +78,7 @@ function MedicationContent({
   compact: boolean;
   view: MedicationPanelView;
   detailId: string | null;
+  requestedSeniorUid: string;
   onDetailChange?: (id: string | null) => void;
 }) {
   const family = profile.role === "family";
@@ -82,7 +88,7 @@ function MedicationContent({
   const savedTimes = useRef<string[]>([]);
   const router = useRouter();
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
-  const [seniorUid, setSeniorUid] = useState(family ? "" : user.uid);
+  const [seniorUid, setSeniorUid] = useState(family ? requestedSeniorUid : user.uid);
   const [medicationSnapshot, setMedicationSnapshot] = useState<{
     scope: string;
     medications: MedicationRecord[];
@@ -123,11 +129,14 @@ function MedicationContent({
         setConnectionError("");
       },
       error => { setConnections(null); setConnectionError(medicationErrorMessage(error)); },
+      requestedSeniorUid ? () => { setConnections(null); setConnectionError("Chưa xác minh được kết nối. Kiểm tra mạng hoặc thử tải lại."); } : undefined,
     );
-  }, [family, user.uid, retry]);
+  }, [family, user.uid, retry, requestedSeniorUid]);
 
   const selectedConnection = family && !connectionError
-    ? connections?.find(item => item.seniorUid === seniorUid)
+    ? requestedSeniorUid
+      ? selectRequestedConnection(connections, user.uid, requestedSeniorUid)
+      : connections?.find(item => item.seniorUid === seniorUid)
     : undefined;
   const selectedSeniorUid = family ? selectedConnection?.seniorUid ?? "" : user.uid;
   const scope = selectedSeniorUid ? selectedSeniorUid + ":" + (selectedConnection?.id ?? "self") + ":" + retry : "";
@@ -472,10 +481,10 @@ function MedicationContent({
 
       {family && (
         <View style={styles.selectorGroup}>
-          <Text style={styles.fieldLabel}>Người cao tuổi</Text>
+          <Text style={styles.fieldLabel}>{requestedSeniorUid ? "Hồ sơ đang theo dõi" : "Người cao tuổi"}</Text>
           {connections === null ? <ActivityIndicator color={colors.primary} /> : connections.length === 0 ? (
             <Text style={styles.muted}>Bạn chưa có kết nối đang hoạt động.</Text>
-          ) : connections.map(person => (
+          ) : connections.filter(person => !requestedSeniorUid || person.seniorUid === requestedSeniorUid).map(person => (
             <Pressable key={person.id} disabled={busy} onPress={() => { setSeniorUid(person.seniorUid); setEditor(false); setCalendar(null); setRetry(value => value + 1); }} style={[styles.personOption, seniorUid === person.seniorUid && styles.personSelected]}>
               <Text style={styles.personOptionText}>{person.seniorDisplayName}</Text>
               <Text style={styles.personCheck}>{seniorUid === person.seniorUid ? "✓" : "›"}</Text>
@@ -485,7 +494,7 @@ function MedicationContent({
       )}
 
       {!!loadError && <View style={styles.field}><Text style={styles.error}>{loadError}</Text><Pressable style={styles.secondaryButton} onPress={() => { setEditor(false); setCalendar(null); setRetry(value => value + 1); }}><Text style={styles.secondaryText}>Thử tải lại</Text></Pressable></View>}
-      {!selectedSeniorUid && family && <Text style={styles.empty}>Chọn một người cao tuổi để xem danh sách thuốc.</Text>}
+      {!selectedSeniorUid && family && <Text style={styles.empty}>{requestedSeniorUid ? (connections === null ? "Đang xác minh hồ sơ được yêu cầu." : "Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.") : "Chọn một người cao tuổi để xem danh sách thuốc."}</Text>}
       {selectedSeniorUid && medications === null && !loadError && <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải danh sách thuốc...</Text></View>}
 
       {isReady && (

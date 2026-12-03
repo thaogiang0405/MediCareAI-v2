@@ -7,6 +7,7 @@ import type {User} from "firebase/auth";
 import {useAuth} from "@/features/auth/AuthProvider";
 import type {Profile} from "@/features/profile/profile";
 import {watchConnections,type ConnectionRecord} from "@/features/connection/connection";
+import {parseRequestedUid,selectRequestedConnection} from "@/features/connection/caregiverSelection";
 import {colors} from "@/theme";
 import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import {Calendar} from "@/features/medication/MedicationPanel";
@@ -25,13 +26,14 @@ function Action({label,onPress,primary=false,disabled=false}:{label:string;onPre
 }
 export default function MedicationScheduleScreen(){
   const router=useRouter(),{user,profile}=useAuth();
-  const params=useLocalSearchParams<{seniorUid?:string}>();
+  const params=useLocalSearchParams<{seniorUid?:string|string[]}>();
+  const requestedUid=profile?.role==="family"?parseRequestedUid(params.seniorUid):"";
   if(!user||!profile)return null;
   return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
     <View style={s.screenShell}>
       <View style={s.mainContent}>
         <View style={s.header}><Action label="‹  Quay lại" onPress={()=>{if(router.canGoBack())router.back();else router.replace(profile.role==="senior"?"/home/senior":"/home/family");}}/><Text style={s.headerTitle}>Lịch uống thuốc</Text></View>
-        <Owner key={user.uid} user={user} profile={profile} requestedUid={typeof params.seniorUid==="string"?params.seniorUid:""}/>
+        <Owner key={user.uid+":"+requestedUid} user={user} profile={profile} requestedUid={requestedUid}/>
       </View>
       {profile.role === "family" && <CaregiverBottomNav active="medication" subpage/>}
     </View>
@@ -44,20 +46,21 @@ function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedU
   useEffect(()=>{
     if(!family)return;
     let active=true;
-    const stop=watchConnections(user.uid,"family",items=>{if(active){setConnections(items);setError(false);}},()=>{if(active){setConnections(null);setError(true);}});
+    const stop=watchConnections(user.uid,"family",items=>{if(active){setConnections(items);setError(false);}},()=>{if(active){setConnections(null);setError(true);}},requestedUid?()=>{if(active){setConnections(null);setError(true);}}:undefined);
     return()=>{active=false;stop();};
-  },[family,user.uid,retry]);
-  const selected=connections?.find(item=>item.seniorUid===chosen)??connections?.[0];
+  },[family,user.uid,retry,requestedUid]);
+  const selected=requestedUid?selectRequestedConnection(connections,user.uid,requestedUid):connections?.find(item=>item.seniorUid===chosen)??connections?.[0];
   const uid=family?selected?.seniorUid??"":user.uid;
   const name=family?selected?.seniorDisplayName??"":profile.fullName;
   return <ScrollView style={s.ownerScroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     {family&&<View style={s.card}>
       <Text style={s.muted}>Hồ sơ đang theo dõi</Text><Text style={s.title}>{name||"Chưa chọn người thân"}</Text>
-      {connections&&connections.length>1&&<Action label={picker?"Đóng danh sách":"Đổi người thân"} onPress={()=>setPicker(v=>!v)}/>}
-      {picker&&connections?.map(item=><Action key={item.id} label={(uid===item.seniorUid?"✓  ":"")+item.seniorDisplayName} onPress={()=>{setChosen(item.seniorUid);setPicker(false);}}/>)}
+      {!requestedUid&&connections&&connections.length>1&&<Action label={picker?"Đóng danh sách":"Đổi người thân"} onPress={()=>setPicker(v=>!v)}/>}
+      {!requestedUid&&picker&&connections?.map(item=><Action key={item.id} label={(uid===item.seniorUid?"✓  ":"")+item.seniorDisplayName} onPress={()=>{setChosen(item.seniorUid);setPicker(false);}}/>)}
       {!connections&&!error&&<ActivityIndicator color={colors.primary}/>}
       {error&&<><Text style={s.error}>Không thể tải kết nối.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></>}
       {connections?.length===0&&<Text style={s.muted}>Hãy kết nối người cao tuổi trước khi theo dõi lịch.</Text>}
+      {!!requestedUid&&connections!==null&&!selected&&<Text style={s.error}>Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.</Text>}
     </View>}
     {!!uid&&<Content key={uid+":"+(selected?.id??"self")} user={user} profile={profile} uid={uid} name={name}/>}
   </ScrollView>;

@@ -11,14 +11,21 @@ const tabs = [
   { id: "health", label: "Sức khỏe", href: "/health", Icon: HeartPulse },
 ] as const;
 
-export default function CaregiverBottomNav({ active, subpage = false }: { active: CaregiverTab; subpage?: boolean }) {
+export default function CaregiverBottomNav({ active, subpage = false, disabled = false, onActivePress }: { active: CaregiverTab; subpage?: boolean; disabled?: boolean; onActivePress?: () => void }) {
   const router = useRouter();
   return <View style={s.bar}>
     {tabs.map(item => {
       const selected = item.id === active;
       const Icon = item.Icon;
       return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label}
-        accessibilityState={{ selected }} onPress={() => { if (!selected || subpage) router.navigate(item.href); }}
+        accessibilityState={{ selected, disabled }} disabled={disabled} onPress={() => {
+          if (selected && onActivePress) { onActivePress(); return; }
+          if (selected && !subpage) return;
+          if (item.id === "people") router.navigate({pathname: "/family-connections", params: {connectionId: ""}});
+          else if (item.id === "medication") router.navigate({pathname: "/caregiver-medications", params: {seniorUid: ""}});
+          else if (item.id === "health") router.navigate({pathname: "/health", params: {seniorUid: ""}});
+          else router.navigate(item.href);
+        }}
         style={({pressed}) => [s.tab, selected && s.active, pressed && s.pressed]}>
         <Icon size={20} color={selected ? colors.primaryDark : colors.muted} strokeWidth={selected ? 2.4 : 2}/>
         <Text style={[s.label, selected && s.labelActive]}>{item.label}</Text>
