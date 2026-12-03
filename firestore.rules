@@ -1187,6 +1187,212 @@ service cloud.firestore {
         && c.disconnectedAt == request.time;
     }
 
+    function hasActiveEmergencyConnection(uid, data) {
+      let connection = get(/databases/$(database)/documents/connections/$(data.connectionId)).data;
+      return connection is map
+        && connection.status == 'connected'
+        && connection.familyUid == data.contactUid
+        && connection.seniorUid == uid
+        && connection.familyDisplayName == data.contactName;
+    }
+
+    function hasValidEmergencyContact(uid, data) {
+      return hasValidElderlyProfile(uid)
+        && data.keys().hasAll([
+          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'phoneNumber', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'phoneNumber', 'updatedAt'
+        ])
+        && data.ownerUid == uid
+        && data.contactUid is string
+        && data.contactUid != uid
+        && validCode(data.connectionId)
+        && data.contactName is string
+        && data.contactName.size() >= 2
+        && data.contactName.size() <= 120
+        && data.phoneNumber is string
+        && data.phoneNumber.matches('^\\+?[0-9]{9,15} `get` deliberately
+    // excludes collection queries so users cannot enumerate other profiles.
+    match /users/{uid} {
+      allow get: if ownsUser(uid);
+      allow list: if false;
+      allow create: if isValidInitialUserProfile(uid);
+      allow update: if isValidUserProfileUpdate(uid);
+      allow delete: if false;
+
+      // Device, notification, and index schemas are not part of M2.3 yet.
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /emergencyContacts/{uid} {
+      allow get: if hasValidElderlyProfile(uid) && resource.data.ownerUid == uid;
+      allow list: if false;
+      allow create: if hasValidEmergencyContact(uid, request.resource.data);
+      allow update: if resource.data.ownerUid == uid
+        && hasValidEmergencyContact(uid, request.resource.data);
+      allow delete: if hasValidElderlyProfile(uid) && resource.data.ownerUid == uid;
+    }
+
+    // A role selected by the client is not a health-data authorization grant.
+    // These surfaces remain closed until their schema, server workflow, and
+    // emulator coverage are approved in a later milestone.
+    match /caregiverProfiles/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /caregiverInvites/{document=**} {
+      allow read, write: if false;
+    }
+
+
+
+    match /connectionInvites/{code} {
+      allow get: if signedIn() && ((resource.data.familyUid == request.auth.uid && isFamily(request.auth.uid))
+        || (isSenior(request.auth.uid) && freshInvite(resource.data)
+          && currentInvite(code, resource.data.familyUid)));
+      allow list, delete: if false;
+      allow create: if createInvite(code);
+      allow update: if revokeInvite(code) || useInvite(code);
+    }
+    match /connectionInviteSlots/{uid} {
+      allow get: if ownsUser(uid) && isFamily(uid);
+      allow list, delete: if false;
+      allow create: if ownsUser(uid) && isFamily(uid) && newSlotData(request.resource.data, uid);
+      allow update: if rotateSlot(uid) || useSlot(uid);
+    }
+    match /connections/{code} {
+      // List queries must constrain the caller's own familyUid or seniorUid.
+      allow get, list: if participant(resource.data);
+      allow create: if createConnection(code);
+      allow update: if disconnectConnection(code);
+      allow delete: if false;
+    }
+    match /connectionPairs/{familyUid}/seniors/{seniorUid} {
+      allow get: if signedIn() && (request.auth.uid == familyUid || request.auth.uid == seniorUid);
+      allow list, delete: if false;
+      allow create: if activatePair(familyUid, seniorUid);
+      allow update: if (resource.data.status == 'disconnected' && activatePair(familyUid, seniorUid))
+        || disconnectPair(familyUid, seniorUid);
+    }
+    // The unshipped one-to-one index is not used or accessible.
+    match /connectionMembers/{document=**} {
+      allow read, write: if false;
+    }
+
+    // M3.2: an elderly owner may access only their own medication records.
+    // A profile role from the UI never grants access; the canonical M2.3
+    // `/users/{uid}` document is checked for every operation.
+    match /elderlyProfiles/{uid}/prescriptions/{prescriptionId} {
+      // The parent manifest is activated only after every image chunk has been
+      // uploaded and verified. Legacy active records remain readable.
+      allow get, list: if canAccessMedicationProfile(uid);
+      allow create: if isValidPrescriptionCreate(uid, prescriptionId);
+      allow update: if isValidPrescriptionActivation(uid);
+      allow delete: if signedIn()
+        && resource.data.status == 'uploading'
+        && resource.data.uploadedByUid == request.auth.uid;
+
+      match /imageChunks/{chunkId} {
+        // During upload, only the uploader can inspect private staging chunks.
+        // After activation, the owner and currently connected caregivers can read.
+        allow get, list: if canReadPrescriptionChunks(uid, prescriptionId);
+        allow create: if isValidPrescriptionChunkCreate(uid, prescriptionId, chunkId);
+        allow update: if false;
+        allow delete: if canDeleteUploadingPrescription(uid, prescriptionId);
+      }
+    }
+
+    match /elderlyProfiles/{uid}/medications/{medicationId} {
+      // Both the owner and a connected caregiver may read; only the owner writes.
+      allow get, list: if canAccessMedicationProfile(uid);
+      allow create: if isValidMedicationCreate(uid);
+      allow update: if isValidMedicationUpdate(uid);
+      allow delete: if false;
+    }
+
+    match /elderlyProfiles/{uid}/medicationRequests/{requestId} {
+      // A connected caregiver can create a proposal and read only their own requests.
+      // The elderly owner alone can approve or reject; requests are never deleted.
+      allow get: if hasValidElderlyProfile(uid)
+        || (hasActiveMedicationConnection(uid)
+          && resource.data.requestedByUid == request.auth.uid);
+      allow list: if (hasValidElderlyProfile(uid) && resource.data.ownerUid == uid)
+        || (hasActiveMedicationConnection(uid)
+          && resource.data.requestedByUid == request.auth.uid);
+      allow create: if hasValidMedicationRequestCreate(uid);
+      allow update: if isValidMedicationRequestReview(uid);
+      allow delete: if false;
+    }
+
+    match /elderlyProfiles/{uid}/medicationNotifications/{notificationId} {
+      // A shared in-app event stream for the owner and every currently connected caregiver.
+      // New events must be committed atomically with their proposal or medication status change.
+      allow get, list: if hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid);
+      allow create: if hasValidMedicationNotificationCreate(uid);
+      allow update, delete: if false;
+    }
+
+    match /elderlyProfiles/{uid}/medicationIntakeLogs/{logId} {
+      // Owner and active caregiver may read; either may append an immutable intake log.
+      allow get, list: if hasValidElderlyProfile(uid) || hasActiveMedicationConnection(uid);
+      allow create: if logId.matches('^dose_.*')
+        ? hasValidScheduledIntake(uid, logId)
+        : hasValidMedicationIntakeLog(uid);
+      allow update, delete: if false;
+    }
+
+    // Legal-representative authority is separate from family connection.
+    // Phase 04 deliberately keeps this surface denied until identity/evidence
+    // verification and explicit grant/revocation workflows are approved.
+    match /elderlyProfiles/{uid}/legalRepresentativeAuthorizations/{authorizationId} {
+      allow read, write: if false;
+    }
+
+    // Phase 08: owner-managed health records. Connected caregivers can read
+    // while the connection is active; only the elderly owner can create or edit.
+    // History is immutable with respect to deletion.
+    match /elderlyProfiles/{uid}/healthRecords/{recordId} {
+      allow get, list: if canAccessMedicationProfile(uid);
+      allow create: if isValidHealthRecordCreate(uid);
+      allow update: if isValidHealthRecordUpdate(uid);
+      allow delete: if false;
+    }
+
+    // M3.3: schedules use the same elderly-owner boundary as medications.
+    // They never grant notification, DoseEvent, or caregiver access.
+    match /elderlyProfiles/{uid}/medicationSchedules/{scheduleId} {
+      allow get, list: if hasValidElderlyProfile(uid);
+      allow create: if isValidMedicationScheduleCreate(uid);
+      allow update: if isValidMedicationScheduleUpdate(uid);
+      allow delete: if false;
+    }
+
+    // M3.4: an elderly owner may create and read exactly one immutable
+    // self-reported response for a real planned occurrence. Client updates,
+    // deletes, notification documents, and caregiver access remain denied.
+    match /elderlyProfiles/{uid}/doseEvents/{doseEventId} {
+      allow get, list: if hasValidElderlyProfile(uid);
+      allow create: if isValidDoseEventCreate(uid, doseEventId);
+      allow update, delete: if false;
+    }
+
+    match /elderlyProfiles/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Explicit default-deny for every future collection and subcollection.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+})
+        && data.updatedAt == request.time
+        && hasActiveEmergencyConnection(uid, data);
+    }
+
     // Migration 2.3 profile surface. `get` deliberately
     // excludes collection queries so users cannot enumerate other profiles.
     match /users/{uid} {

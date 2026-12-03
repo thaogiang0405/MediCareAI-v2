@@ -1,19 +1,47 @@
-import { useState } from "react";
-import { Bell, HeartPulse, Pill, Sparkles, Users } from "lucide-react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  Animated,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  Bell,
+  HeartPulse,
+  Pill,
+  PhoneCall,
+  Sparkles,
+  UserRound,
+  Users,
+} from "lucide-react-native";
 import { useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { User } from "firebase/auth";
 import { useAuth } from "@/features/auth/AuthProvider";
+import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
 import SeniorConnectionPanel from "@/features/connection/SeniorConnectionPanel";
 import MedicationPanel from "@/features/medication/MedicationPanel";
 import ScheduleHomeCard from "@/features/medication/ScheduleHomeCard";
+import {
+  watchConnections,
+  type ConnectionRecord,
+} from "@/features/connection/connection";
+import {
+  getActiveEmergencyContact,
+  watchEmergencyContact,
+  type EmergencyContact,
+} from "@/features/emergency/emergencyContact";
 
 type DashboardPanel = "updates" | "connections" | null;
 
 export default function SeniorHomeScreen() {
   const router = useRouter();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [activePanel, setActivePanel] = useState<DashboardPanel>(null);
 
   function togglePanel(panel: Exclude<DashboardPanel, null>) {
@@ -33,53 +61,50 @@ export default function SeniorHomeScreen() {
           <Text style={styles.brandName}>MediCare AI</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Mở hồ sơ cá nhân và đăng xuất"
+            accessibilityLabel="Mở hồ sơ cá nhân"
             onPress={() => router.push("/profile")}
             style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
           >
+            <UserRound size={21} color={colors.primaryDark} />
             <Text style={styles.profileButtonText}>Hồ sơ</Text>
           </Pressable>
         </View>
 
         <View style={styles.greeting}>
-          <Text style={styles.greetingTitle}>
-            Xin chào, {profile?.fullName?.trim() || "bạn"}!
-          </Text>
-          <Text style={styles.greetingDescription}>
-            Chúc bạn một ngày vui khỏe và bình an.
-          </Text>
+          <Text style={styles.greetingTitle}>Chào ông/bà!</Text>
         </View>
+
+        <EmergencyCallCard
+          user={user}
+          profile={profile}
+          onConfigure={() => router.push("/emergency-contact")}
+        />
 
         <ScheduleHomeCard />
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Truy cập nhanh</Text>
-          <Text style={styles.sectionCaption}>Các chức năng chính</Text>
+          <Text style={styles.sectionTitle}>Chức năng</Text>
         </View>
 
         <View style={styles.featureGrid}>
           <QuickAction
             icon={Pill}
             title="Thuốc của tôi"
-            description="Danh sách thuốc và ảnh đơn thuốc."
             onPress={() => router.push("/my-medications")}
           />
           <QuickAction
             icon={HeartPulse}
-            title="Theo dõi sức khỏe"
-            description="Ghi nhận chỉ số và xem lịch sử."
+            title="Sức khỏe"
             onPress={() => router.push("/health")}
           />
           <QuickAction
             icon={Sparkles}
-            title="Trợ lý MediCare AI"
-            description="Hỏi đáp và hỗ trợ sử dụng ứng dụng."
+            title="Trợ lý AI"
             onPress={() => router.push("/ai-assistant")}
           />
           <QuickAction
             icon={Users}
             title="Người thân"
-            description="Xem và quản lý kết nối gia đình."
             expanded={activePanel === "connections"}
             onPress={() => togglePanel("connections")}
           />
@@ -88,8 +113,7 @@ export default function SeniorHomeScreen() {
         <QuickAction
           wide
           icon={Bell}
-          title="Thông tin từ người thân"
-          description="Xem thông báo thuốc và đề xuất cần bạn xem xét."
+          title="Thông báo từ người thân"
           expanded={activePanel === "updates"}
           onPress={() => togglePanel("updates")}
         />
@@ -103,17 +127,180 @@ export default function SeniorHomeScreen() {
   );
 }
 
+function EmergencyCallCard({
+  user,
+  profile,
+  onConfigure,
+}: {
+  user: User | null;
+  profile: Profile | null;
+  onConfigure: () => void;
+}) {
+  const [contact, setContact] = useState<EmergencyContact | null>(null);
+  const [connections, setConnections] = useState<ConnectionRecord[] | null>(null);
+  const [holding, setHolding] = useState(false);
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!user || profile?.role !== "senior") return;
+
+    let stopContact: (() => void) | undefined;
+    let stopConnections: (() => void) | undefined;
+
+    try {
+      stopContact = watchEmergencyContact(
+        user.uid,
+        setContact,
+        () => setContact(null),
+        () => setContact(null),
+      );
+      stopConnections = watchConnections(
+        user.uid,
+        "senior",
+        setConnections,
+        () => setConnections(null),
+        () => setConnections(null),
+      );
+    } catch {
+      setContact(null);
+      setConnections(null);
+    }
+
+    return () => {
+      stopContact?.();
+      stopConnections?.();
+    };
+  }, [user?.uid, profile?.role]);
+
+  const activeContact = contact && connections?.some(connection =>
+    connection.id === contact.connectionId &&
+    connection.familyUid === contact.contactUid &&
+    connection.status === "connected"
+  ) ? contact : null;
+
+  async function callEmergencyContact() {
+    setHolding(false);
+    progress.stopAnimation();
+    progress.setValue(1);
+
+    if (!user || !profile || profile.role !== "senior") return;
+
+    try {
+      const savedContact = await getActiveEmergencyContact(user, profile);
+      if (!savedContact) {
+        Alert.alert(
+          "Chưa thiết lập liên hệ",
+          "Vui lòng chọn người thân và nhập số điện thoại trước khi sử dụng nút khẩn cấp.",
+          [
+            { text: "Để sau", style: "cancel" },
+            { text: "Thiết lập", onPress: onConfigure },
+          ],
+        );
+        return;
+      }
+
+      await Linking.openURL("tel:" + savedContact.phoneNumber);
+    } catch {
+      Alert.alert(
+        "Không mở được cuộc gọi",
+        "Vui lòng kiểm tra số điện thoại và khả năng gọi điện của thiết bị.",
+      );
+    }
+  }
+
+  function startHold() {
+    setHolding(true);
+    progress.setValue(0);
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 2000,
+      useNativeDriver: false,
+    }).start();
+  }
+
+  function cancelHold() {
+    setHolding(false);
+    progress.stopAnimation();
+    progress.setValue(0);
+  }
+
+  const progressWidth = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0%", "100%"],
+  });
+
+  return (
+    <View style={styles.emergencySection}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Gọi khẩn cấp cho người thân"
+        accessibilityHint="Nhấn giữ trong 2 giây để mở trình gọi điện. Thả tay sớm để hủy."
+        accessibilityActions={[{ name: "activate", label: "Gọi người thân" }]}
+        onAccessibilityAction={event => {
+          if (event.nativeEvent.actionName === "activate") {
+            void callEmergencyContact();
+          }
+        }}
+        delayLongPress={2000}
+        onPressIn={startHold}
+        onPressOut={cancelHold}
+        onLongPress={() => void callEmergencyContact()}
+        style={({ pressed }) => [
+          styles.emergencyButton,
+          pressed && styles.emergencyButtonPressed,
+        ]}
+      >
+        <View style={styles.emergencyIcon}>
+          <PhoneCall size={36} color="#FFFFFF" strokeWidth={2.7} />
+        </View>
+        <View style={styles.emergencyCopy}>
+          <Text style={styles.emergencyTitle}>GỌI KHẨN CẤP</Text>
+          <Text style={styles.emergencyInstruction}>
+            {holding ? "Đang giữ nút..." : "NHẤN GIỮ 2 GIÂY"}
+          </Text>
+        </View>
+        <View style={styles.emergencyArrow}>
+          <Text style={styles.emergencyArrowText}>›</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
+        </View>
+      </Pressable>
+
+      <View style={styles.emergencyFooter}>
+        <View style={styles.contactStatus}>
+          <Text style={styles.contactLabel}>Người nhận:</Text>
+          <Text style={styles.contactName}>
+            {connections === null
+              ? "Đang kiểm tra..."
+              : activeContact?.contactName ?? "Chưa thiết lập"}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Thiết lập hoặc đổi người thân khẩn cấp"
+          hitSlop={8}
+          onPress={onConfigure}
+          style={({ pressed }) => [styles.configureButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.configureText}>
+            {activeContact ? "Thay đổi" : "Thiết lập"}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function QuickAction({
   icon: Icon,
   title,
-  description,
   onPress,
   expanded = false,
   wide = false,
 }: {
   icon: typeof Pill;
   title: string;
-  description: string;
   onPress: () => void;
   expanded?: boolean;
   wide?: boolean;
@@ -121,7 +308,7 @@ function QuickAction({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title + ". " + description}
+      accessibilityLabel={title}
       accessibilityHint={expanded ? "Thu gọn khu vực này" : "Mở khu vực này"}
       accessibilityState={{ expanded }}
       onPress={onPress}
@@ -135,24 +322,20 @@ function QuickAction({
       {wide ? (
         <>
           <View style={styles.iconCircle}>
-            <Icon size={21} color={colors.primary} strokeWidth={2} />
+            <Icon size={27} color={colors.primary} strokeWidth={2.2} />
           </View>
-          <View style={styles.featureCopy}>
-            <Text style={styles.featureTitle}>{title}</Text>
-            <Text style={styles.featureDescription}>{description}</Text>
-          </View>
+          <Text style={[styles.featureTitle, styles.featureTitleWide]}>{title}</Text>
           <Text style={styles.featureArrow}>{expanded ? "⌃" : "›"}</Text>
         </>
       ) : (
         <>
           <View style={styles.featureTop}>
             <View style={styles.iconCircle}>
-              <Icon size={21} color={colors.primary} strokeWidth={2} />
+              <Icon size={29} color={colors.primary} strokeWidth={2.2} />
             </View>
             <Text style={styles.featureArrow}>{expanded ? "⌃" : "›"}</Text>
           </View>
           <Text style={styles.featureTitle}>{title}</Text>
-          <Text style={styles.featureDescription}>{description}</Text>
         </>
       )}
     </Pressable>
@@ -171,101 +354,200 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 28,
-    gap: 14,
+    gap: 16,
   },
   header: {
-    minHeight: 42,
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
+    gap: 10,
   },
   brandMark: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   brandSymbol: {
     color: colors.white,
-    fontSize: 20,
-    fontWeight: "800",
+    fontSize: 22,
+    fontWeight: "900",
   },
   brandName: {
     color: colors.primary,
-    fontSize: 18,
-    fontWeight: "800",
+    fontSize: 20,
+    fontWeight: "900",
     flex: 1,
   },
   profileButton: {
-    minHeight: 42,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 14,
-    borderRadius: 12,
+    gap: 7,
+    paddingHorizontal: 13,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
   profileButtonText: {
     color: colors.primaryDark,
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "800",
   },
   greeting: {
-    gap: 3,
+    marginTop: 2,
+    marginBottom: 1,
   },
   greetingTitle: {
     color: colors.text,
-    fontSize: 24,
-    lineHeight: 31,
+    fontSize: 32,
+    lineHeight: 40,
+    fontWeight: "900",
+    letterSpacing: -0.5,
+  },
+  emergencySection: {
+    gap: 9,
+  },
+  emergencyButton: {
+    minHeight: 122,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    borderRadius: 23,
+    backgroundColor: "#B42318",
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "#A51E16",
+  },
+  emergencyButtonPressed: {
+    backgroundColor: "#951B13",
+  },
+  emergencyIcon: {
+    width: 62,
+    height: 62,
+    borderRadius: 21,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyCopy: {
+    flex: 1,
+    gap: 7,
+  },
+  emergencyTitle: {
+    color: "#FFFFFF",
+    fontSize: 23,
+    lineHeight: 29,
+    fontWeight: "900",
+  },
+  emergencyInstruction: {
+    color: "#FFFFFF",
+    fontSize: 17,
+    lineHeight: 23,
     fontWeight: "800",
   },
-  greetingDescription: {
-    color: colors.muted,
-    fontSize: 14,
-    lineHeight: 20,
+  emergencyArrow: {
+    width: 28,
+    alignItems: "center",
   },
-  sectionHeader: {
+  emergencyArrowText: {
+    color: "#FFFFFF",
+    fontSize: 38,
+    lineHeight: 44,
+    fontWeight: "500",
+  },
+  progressTrack: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 7,
+    backgroundColor: "rgba(255,255,255,0.2)",
+  },
+  progressFill: {
+    height: 7,
+    backgroundColor: "#FFFFFF",
+  },
+  emergencyFooter: {
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 3,
+  },
+  contactStatus: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 5,
+  },
+  contactLabel: {
+    color: colors.muted,
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: "600",
+  },
+  contactName: {
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: "800",
+  },
+  configureButton: {
+    minHeight: 42,
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: colors.soft,
+  },
+  configureText: {
+    color: colors.primaryDark,
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  sectionHeader: {
     marginTop: 2,
   },
   sectionTitle: {
     color: colors.text,
-    fontSize: 19,
-    fontWeight: "800",
-  },
-  sectionCaption: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: "600",
+    fontSize: 23,
+    lineHeight: 30,
+    fontWeight: "900",
   },
   featureGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 10,
+    gap: 12,
   },
   featureCard: {
     width: "48%",
-    minWidth: 132,
+    minWidth: 140,
     flexGrow: 1,
-    minHeight: 132,
+    minHeight: 108,
+    justifyContent: "space-between",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 17,
-    padding: 13,
-    gap: 8,
+    borderWidth: 1.3,
+    borderRadius: 19,
+    padding: 15,
+    gap: 10,
   },
   featureCardWide: {
     width: "100%",
     minWidth: 0,
-    minHeight: 76,
+    minHeight: 70,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    justifyContent: "flex-start",
+    gap: 13,
   },
   featureCardActive: {
     backgroundColor: colors.soft,
@@ -277,33 +559,27 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
+    width: 46,
+    height: 46,
+    borderRadius: 15,
     backgroundColor: colors.soft,
     alignItems: "center",
     justifyContent: "center",
   },
-  featureCopy: {
-    flex: 1,
-    gap: 3,
-  },
   featureTitle: {
     color: colors.text,
-    fontSize: 16,
-    lineHeight: 21,
-    fontWeight: "800",
+    fontSize: 19,
+    lineHeight: 25,
+    fontWeight: "900",
   },
-  featureDescription: {
-    color: colors.muted,
-    fontSize: 13,
-    lineHeight: 18,
+  featureTitleWide: {
+    flex: 1,
   },
   featureArrow: {
     color: colors.primary,
-    fontSize: 25,
-    lineHeight: 29,
-    fontWeight: "600",
+    fontSize: 30,
+    lineHeight: 34,
+    fontWeight: "700",
   },
   pressed: {
     opacity: 0.78,
