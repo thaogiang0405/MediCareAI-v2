@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
-import { Pill, ChevronRight, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
+import { Pill, ChevronRight, ChevronDown, MoreHorizontal, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -84,6 +84,9 @@ function MedicationContent({
   const family = profile.role === "family";
   const seniorPage = !family && compact && view === "medications";
   const [showHistory, setShowHistory] = useState(false);
+  const [profilePickerOpen, setProfilePickerOpen] = useState(false);
+  const [expandedSection, setExpandedSection] = useState<"notifications" | "requests" | "history" | null>(null);
+  const [openMedicationActions, setOpenMedicationActions] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const savedTimes = useRef<string[]>([]);
   const router = useRouter();
@@ -450,8 +453,8 @@ function MedicationContent({
   const detailPrescription = detailItem ? prescriptions?.find(record => record.linkedMedicationIds.includes(detailItem.id)) : undefined;
 
   return (
-    <View style={[styles.panel, seniorPage && styles.standalonePanel]}>
-      {!detailOpen && <View style={[styles.heading, seniorPage && styles.overview]}>
+    <View style={[styles.panel, (seniorPage || family) && styles.standalonePanel]}>
+      {!detailOpen && !family && <View style={[styles.heading, seniorPage && styles.overview]}>
         <View style={styles.flex}>
           <Text style={styles.title}>
             {family
@@ -480,58 +483,127 @@ function MedicationContent({
       </View>}
 
       {family && (
-        <View style={styles.selectorGroup}>
-          <Text style={styles.fieldLabel}>{requestedSeniorUid ? "Hồ sơ đang theo dõi" : "Người cao tuổi"}</Text>
-          {connections === null ? <ActivityIndicator color={colors.primary} /> : connections.length === 0 ? (
-            <Text style={styles.muted}>Bạn chưa có kết nối đang hoạt động.</Text>
-          ) : connections.filter(person => !requestedSeniorUid || person.seniorUid === requestedSeniorUid).map(person => (
-            <Pressable key={person.id} disabled={busy} onPress={() => { setSeniorUid(person.seniorUid); setEditor(false); setCalendar(null); setRetry(value => value + 1); }} style={[styles.personOption, seniorUid === person.seniorUid && styles.personSelected]}>
-              <Text style={styles.personOptionText}>{person.seniorDisplayName}</Text>
-              <Text style={styles.personCheck}>{seniorUid === person.seniorUid ? "✓" : "›"}</Text>
-            </Pressable>
-          ))}
+        <View style={styles.profileCard}>
+          <View style={styles.profileHeader}>
+            <View style={styles.flex}>
+              <Text style={styles.fieldLabel}>Hồ sơ đang theo dõi</Text>
+              <Text style={styles.profileName}>
+                {selectedConnection?.seniorDisplayName ?? (connections === null ? "Đang tải hồ sơ..." : requestedSeniorUid ? "Đang xác minh hồ sơ" : "Chọn người cao tuổi")}
+              </Text>
+              {!!selectedConnection && <Text style={styles.profileMeta}>
+                {medications === null ? "Đang tải danh sách thuốc..." : activeCount + " thuốc đang sử dụng"}
+              </Text>}
+            </View>
+            {!requestedSeniorUid && !!selectedConnection && (connections?.length ?? 0) > 1 && (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: profilePickerOpen }} disabled={busy}
+                style={styles.profileSwitch} onPress={() => setProfilePickerOpen(value => !value)}>
+                <Text style={styles.profileSwitchText}>{profilePickerOpen ? "Đóng" : "Đổi hồ sơ"}</Text>
+                <ChevronDown size={19} color={colors.primaryDark}/>
+              </Pressable>
+            )}
+          </View>
+          {connections === null && <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải kết nối...</Text></View>}
+          {connections?.length === 0 && <Text style={styles.muted}>Bạn chưa có kết nối đang hoạt động.</Text>}
+          {!requestedSeniorUid && !!connections?.length && (profilePickerOpen || !selectedConnection) && (
+            <View style={styles.profileOptions}>
+              {connections.map(person => (
+                <Pressable key={person.id} accessibilityRole="button" accessibilityState={{ selected: seniorUid === person.seniorUid }}
+                  disabled={busy} onPress={() => {
+                    setSeniorUid(person.seniorUid);
+                    setProfilePickerOpen(false);
+                    setOpenMedicationActions(null);
+                    setExpandedSection(null);
+                    setEditor(false);
+                    setCalendar(null);
+                    setRetry(value => value + 1);
+                  }} style={[styles.personOption, seniorUid === person.seniorUid && styles.personSelected]}>
+                  <Text style={styles.personOptionText}>{person.seniorDisplayName}</Text>
+                  <Text style={styles.personCheck}>{seniorUid === person.seniorUid ? "✓" : "›"}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {requestedSeniorUid && connections !== null && !selectedConnection && <Text style={styles.error}>Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.</Text>}
         </View>
       )}
 
       {!!loadError && <View style={styles.field}><Text style={styles.error}>{loadError}</Text><Pressable style={styles.secondaryButton} onPress={() => { setEditor(false); setCalendar(null); setRetry(value => value + 1); }}><Text style={styles.secondaryText}>Thử tải lại</Text></Pressable></View>}
-      {!selectedSeniorUid && family && <Text style={styles.empty}>{requestedSeniorUid ? (connections === null ? "Đang xác minh hồ sơ được yêu cầu." : "Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.") : "Chọn một người cao tuổi để xem danh sách thuốc."}</Text>}
+      {!selectedSeniorUid && family && connections?.length === 0 && <Text style={styles.empty}>Kết nối với người cao tuổi để bắt đầu theo dõi thuốc.</Text>}
       {selectedSeniorUid && medications === null && !loadError && <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải danh sách thuốc...</Text></View>}
 
       {isReady && (
         <>
           {(!compact || view === "medications") && (
             <>
-              {!seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc</Text></Pressable>}
-              {!seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>}
+              {family ? (
+                <View style={styles.quickActions}>
+                  <Pressable accessibilityRole="button" disabled={busy} style={styles.quickAction} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}>
+                    <Camera size={21} color={colors.primaryDark}/>
+                    <Text style={styles.quickActionText}>Nhập thuốc từ ảnh đơn thuốc</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" disabled={busy} style={styles.quickAction} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}>
+                    <ImageIcon size={21} color={colors.primaryDark}/>
+                    <Text style={styles.quickActionText}>Ảnh đơn thuốc đã lưu</Text>
+                  </Pressable>
+                </View>
+              ) : !seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/ocr-probe", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Nhập thuốc từ ảnh đơn thuốc</Text></Pressable>}
+              {!family && !seniorPage && <Pressable disabled={busy} style={styles.secondaryButton} onPress={() => router.push({ pathname: "/prescriptions", params: { seniorUid: selectedSeniorUid } })}><Text style={styles.secondaryText}>Xem ảnh đơn thuốc đã lưu</Text></Pressable>}
               {!detailOpen && !!prescriptionError && <Text style={styles.error}>Không thể tải liên kết ảnh đơn thuốc: {prescriptionError}</Text>}
             </>
           )}
           {(!compact || view === "updates") && (
             <>
-          <View style={styles.requestPanel}>
-            <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-            <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
+          <View style={[styles.requestPanel, family && styles.caregiverSection]}>
+            {family ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "notifications" }}
+                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "notifications" ? null : "notifications")}>
+                <View style={styles.flex}>
+                  <Text style={styles.requestHeading}>Thông báo thuốc</Text>
+                  <Text style={styles.muted}>{notifications === null ? "Đang tải..." : notifications.length + " thông báo gần nhất"}</Text>
+                </View>
+                <ChevronDown size={21} color={colors.primaryDark}/>
+              </Pressable>
+            ) : <>
+              <Text style={styles.requestHeading}>Thông báo thuốc</Text>
+              <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
+            </>}
             {notificationError ? <Text style={styles.error}>{notificationError}</Text> : notifications === null
-              ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải thông báo...</Text></View>
+              ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
               : notifications.length === 0
                 ? <Text style={styles.muted}>Chưa có thông báo về thuốc.</Text>
-                : notifications.slice(0, 10).map(item => (
-                  <View key={item.id} style={styles.notificationCard}>
-                    <Text style={styles.detail}>{notificationMessage(item)}</Text>
-                    <Text style={styles.muted}>
-                      {item.createdAt?.toDate().toLocaleString("vi-VN") ?? "Đang cập nhật"}
-                      {" · "}{item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}
-                    </Text>
-                  </View>
-                ))}
+                : family && expandedSection !== "notifications"
+                  ? <View style={styles.sectionSummary}>
+                      <Text style={styles.detail}>{notificationMessage(notifications[0])}</Text>
+                      <Text style={styles.muted}>{formatMedicationTimestamp(notifications[0].createdAt?.toDate())} · {notifications[0].actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
+                    </View>
+                  : notifications.slice(0, 10).map(item => (
+                    <View key={item.id} style={styles.notificationCard}>
+                      <Text style={styles.detail}>{notificationMessage(item)}</Text>
+                      <Text style={styles.muted}>{formatMedicationTimestamp(item.createdAt?.toDate())} · {item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
+                    </View>
+                  ))}
           </View>
-          <View style={styles.requestPanel}>
-            <Text style={styles.requestHeading}>{family ? "Đề xuất của bạn" : "Đề xuất từ người chăm sóc"}</Text>
+          <View style={[styles.requestPanel, family && styles.caregiverSection]}>
+            {family ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "requests" }}
+                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "requests" ? null : "requests")}>
+                <View style={styles.flex}>
+                  <Text style={styles.requestHeading}>Đề xuất của bạn</Text>
+                  <Text style={styles.muted}>{requests === null ? "Đang tải..." : requests.length + " đề xuất · " + (pendingRequestCount ?? 0) + " chờ duyệt"}</Text>
+                </View>
+                <ChevronDown size={21} color={colors.primaryDark}/>
+              </Pressable>
+            ) : <Text style={styles.requestHeading}>Đề xuất từ người chăm sóc</Text>}
             {requestError ? <Text style={styles.error}>{requestError}</Text> : requests === null
               ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải đề xuất...</Text></View>
               : requests.length === 0
                 ? <Text style={styles.muted}>{family ? "Bạn chưa gửi đề xuất nào." : "Chưa có đề xuất cần xem xét."}</Text>
-                : requests.slice(0, 8).map(request => {
+                : family && expandedSection !== "requests"
+                  ? <View style={styles.sectionSummary}>
+                      <Text style={styles.detail}>{requestTypeLabel(requests[0].requestType)}: {requests[0].medicationName}</Text>
+                      <Text style={styles.muted}>{formatMedicationTimestamp(requests[0].createdAt?.toDate())} · {requestStatusLabel(requests[0].status)}</Text>
+                    </View>
+                  : requests.slice(0, 8).map(request => {
                   const currentMedication = request.medicationId
                     ? medications?.find(item => item.id === request.medicationId)
                     : undefined;
@@ -572,18 +644,32 @@ function MedicationContent({
             <>
           {!seniorPage && <>
           {!!intakeError && <Text style={styles.error}>{intakeError}</Text>}
-          <View style={styles.requestPanel}>
-            <Text style={styles.requestHeading}>Lịch sử ghi nhận uống thuốc</Text>
-            <Text style={styles.muted}>Nhật ký do người cao tuổi hoặc người chăm sóc ghi nhận; không phải xác minh y tế độc lập.</Text>
+          <View style={[styles.requestPanel, family && styles.caregiverSection]}>
+            {family ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "history" }}
+                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "history" ? null : "history")}>
+                <View style={styles.flex}>
+                  <Text style={styles.requestHeading}>Lịch sử ghi nhận uống thuốc</Text>
+                  <Text style={styles.muted}>{intakeLogs === null ? "Đang tải..." : intakeLogs.length + " bản ghi gần nhất"}</Text>
+                </View>
+                <ChevronDown size={21} color={colors.primaryDark}/>
+              </Pressable>
+            ) : <Text style={styles.requestHeading}>Lịch sử ghi nhận uống thuốc</Text>}
+            <Text style={styles.muted}>{family ? "Nhật ký do người dùng ghi nhận, không phải xác minh y tế độc lập." : "Nhật ký do người cao tuổi hoặc người chăm sóc ghi nhận; không phải xác minh y tế độc lập."}</Text>
             {intakeLogs === null
               ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải lịch sử...</Text></View>
               : intakeLogs.length === 0
                 ? <Text style={styles.muted}>Chưa có lần uống thuốc nào được ghi nhận.</Text>
-                : intakeLogs.slice(0, 10).map(log => (
+                : family && expandedSection !== "history"
+                  ? <View style={styles.sectionSummary}>
+                      <Text style={styles.detail}>{intakeLogs[0].medicationName}</Text>
+                      <Text style={styles.muted}>{formatMedicationTimestamp(intakeLogs[0].takenAt?.toDate())} · {intakeLogs[0].recordedByRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
+                    </View>
+                  : intakeLogs.slice(0, 10).map(log => (
                   <View key={log.id} style={styles.historyRow}>
                     <View style={styles.flex}>
                       <Text style={styles.detail}>{log.medicationName}</Text>
-                      <Text style={styles.muted}>{log.takenAt?.toDate().toLocaleString("vi-VN") ?? "Đang cập nhật"}</Text>
+                      <Text style={styles.muted}>{family ? formatMedicationTimestamp(log.takenAt?.toDate()) : log.takenAt?.toDate().toLocaleString("vi-VN") ?? "Đang cập nhật"}</Text>
                     </View>
                     <Text style={styles.historyActor}>{log.recordedByRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
                   </View>
@@ -617,28 +703,28 @@ function MedicationContent({
             <Pressable accessibilityRole="button" disabled={busy} style={styles.seniorAction} onPress={() => router.push({pathname:"/ocr-probe",params:{seniorUid:selectedSeniorUid}})}><View style={styles.inlineAction}><Camera size={20} color={colors.primary}/><Text style={styles.seniorActionText}>Nhập thuốc từ ảnh đơn thuốc</Text></View><Text style={styles.muted}>Chụp hoặc chọn ảnh, kiểm tra thông tin rồi xác nhận lưu.</Text></Pressable>
           </>}
           {!detailOpen && <View style={styles.tabs}>
-            <Pressable onPress={() => setTab("active")} style={[styles.tab, tab === "active" && styles.tabActive]}>
-              <Text style={[styles.tabText, tab === "active" && styles.tabTextActive]}>Đang sử dụng ({activeCount})</Text>
+            <Pressable onPress={() => { setTab("active"); setOpenMedicationActions(null); }} style={[styles.tab, tab === "active" && styles.tabActive]}>
+              <Text style={[styles.tabText, family && styles.familyTabText, tab === "active" && styles.tabTextActive]}>Đang sử dụng ({activeCount})</Text>
             </Pressable>
-            <Pressable onPress={() => setTab("inactive")} style={[styles.tab, tab === "inactive" && styles.tabActive]}>
-              <Text style={[styles.tabText, tab === "inactive" && styles.tabTextActive]}>Đã ngừng ({(medications ?? []).filter(item => item.status === "inactive").length})</Text>
+            <Pressable onPress={() => { setTab("inactive"); setOpenMedicationActions(null); }} style={[styles.tab, tab === "inactive" && styles.tabActive]}>
+              <Text style={[styles.tabText, family && styles.familyTabText, tab === "inactive" && styles.tabTextActive]}>Đã ngừng ({(medications ?? []).filter(item => item.status === "inactive").length})</Text>
             </Pressable>
           </View>}
           {visible.length === 0 ? (
             <Text style={styles.empty}>{tab === "active" ? "Chưa có thuốc nào. Hãy thêm thuốc đầu tiên." : "Chưa có thuốc nào đã ngừng sử dụng."}</Text>
           ) : visible.map(item => (
-            <View key={item.id} style={[styles.medicationCard, seniorPage && styles.seniorCard]}>
+            <View key={item.id} style={[styles.medicationCard, family && styles.caregiverCard, seniorPage && styles.seniorCard]}>
               <View style={styles.medicationTop}>
-                {seniorPage && <View style={styles.medIcon}><Pill size={22} color={colors.primary} strokeWidth={2}/></View>}
+                {(seniorPage || family) && <View style={styles.medIcon}><Pill size={22} color={colors.primary} strokeWidth={2}/></View>}
                 <View style={styles.flex}>
-                  <Text style={[styles.medicationName,seniorPage&&styles.seniorName]}>{item.name}</Text>
-                  {!!item.strengthText && <Text style={[styles.muted,seniorPage&&styles.seniorStrength]}>{item.strengthText}</Text>}
+                  <Text style={[styles.medicationName, family && styles.caregiverName, seniorPage && styles.seniorName]}>{item.name}</Text>
+                  {!!item.strengthText && <Text style={[styles.muted, family && styles.caregiverStrength, seniorPage && styles.seniorStrength]}>{item.strengthText}</Text>}
                 </View>
-                {!seniorPage && <Text style={[styles.status, item.status === "active" ? styles.statusActive : styles.statusInactive]}>{item.status === "active" ? "Đang dùng" : "Đã ngừng"}</Text>}
+                {!seniorPage && <Text style={[styles.status, family && styles.caregiverStatus, item.status === "active" ? styles.statusActive : styles.statusInactive]}>{item.status === "active" ? "Đang dùng" : "Đã ngừng"}</Text>}
               </View>
               {seniorPage && <View style={{alignSelf:"flex-start"}}><Text style={[styles.status,styles.seniorStatus, item.status === "active" ? styles.statusActive : styles.statusInactive]}>{item.status === "active" ? "Đang dùng" : "Đã ngừng"}</Text></View>}
-              <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>{seniorPage ? "Liều mỗi lần" : "Liều dùng"}: {item.dosage} {item.dosageUnit}</Text>
-              <Text style={[styles.detail,seniorPage&&styles.seniorDetail]}>Giờ uống: {item.intakeTimes.length ? item.intakeTimes.join(" · ") : "Chưa thiết lập"}</Text>
+              <Text style={[styles.detail, family && styles.caregiverDetail, seniorPage && styles.seniorDetail]}>{seniorPage ? "Liều mỗi lần" : "Liều dùng"}: {item.dosage} {item.dosageUnit}</Text>
+              <Text style={[styles.detail, family && styles.caregiverDetail, seniorPage && styles.seniorDetail]}>Giờ uống: {item.intakeTimes.length ? item.intakeTimes.join(" · ") : "Chưa thiết lập"}</Text>
               {seniorPage && !detailOpen ? (
                 <Pressable
                   accessibilityRole="button"
@@ -653,18 +739,18 @@ function MedicationContent({
                   </View>
                 </Pressable>
               ) : <>
-              {!!item.directionsText && <Text style={styles.detail}>Hướng dẫn: {item.directionsText}</Text>}
-              {!!item.startDate && <Text style={styles.detail}>Bắt đầu: {item.startDate}{item.endDate ? "  •  Kết thúc: " + item.endDate : ""}</Text>}
-              {!!item.notes && <Text style={styles.detail}>Ghi chú: {item.notes}</Text>}
+              {!!item.directionsText && <Text style={[styles.detail, family && styles.caregiverDetail]}>Hướng dẫn: {item.directionsText}</Text>}
+              {!!item.startDate && <Text style={[styles.detail, family && styles.caregiverDetail]}>Bắt đầu: {item.startDate}{item.endDate ? "  •  Kết thúc: " + item.endDate : ""}</Text>}
+              {!!item.notes && <Text style={[styles.detail, family && styles.caregiverDetail]}>Ghi chú: {item.notes}</Text>}
               {(() => {
                 const latestStatusEvent = notifications?.find(event =>
                   event.medicationId === item.id
                   && (event.eventType === "medication_stopped" || event.eventType === "medication_reactivated")
                 );
                 if (!latestStatusEvent) return null;
-                return <Text style={styles.muted}>
+                return <Text style={[styles.muted, family && styles.caregiverDetail]}>
                   {latestStatusEvent.eventType === "medication_stopped" ? "Đã ngừng" : "Đã sử dụng lại"} ngày
-                  {" "}{latestStatusEvent.createdAt?.toDate().toLocaleString("vi-VN") ?? "đang cập nhật"}
+                  {" "}{family ? formatMedicationTimestamp(latestStatusEvent.createdAt?.toDate()) : latestStatusEvent.createdAt?.toDate().toLocaleString("vi-VN") ?? "đang cập nhật"}
                   {" · "}{latestStatusEvent.actorName}
                 </Text>;
               })()}
@@ -683,22 +769,53 @@ function MedicationContent({
                   <Pressable
                     accessibilityRole="button"
                     disabled={!!sourceImageLoading && sourceImageLoading.scope === scope}
-                    style={styles.sourceImageButton}
+                    style={[styles.sourceImageButton, family && styles.caregiverSourceImage]}
                     onPress={() => void openSourceImage(sourcePrescription, item.name)}
                   >
                     {loading
                       ? <ActivityIndicator color={colors.primaryDark} />
-                      : <Text style={styles.sourceImageButtonText}>Xem ảnh đơn thuốc gốc</Text>}
+                      : <Text style={[styles.sourceImageButtonText, family && styles.caregiverSourceImageText]}>Xem ảnh đơn thuốc gốc</Text>}
                   </Pressable>
                 );
               })()}
-              <View style={[styles.actions, seniorPage && styles.detailActions]}>
-                {item.status === "active" && <Pressable disabled={busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={openSchedule}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>Xác nhận theo lịch</Text></Pressable>}
-                <Pressable disabled={seniorPage&&busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={() => openEdit(item)}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>{family ? "Đề xuất chỉnh sửa" : "Chỉnh sửa"}</Text></Pressable>
-                {item.status === "active" && <Pressable disabled={seniorPage&&busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={() => confirmStop(item)}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>{family ? "Đề xuất ngừng" : "Ngừng dùng"}</Text></Pressable>}
-                {!family && item.status === "inactive" && <Pressable disabled={busy} style={styles.primaryButton} onPress={() => confirmReactivate(item)}><Text style={styles.primaryText}>Sử dụng lại</Text></Pressable>}
-                <Pressable disabled={seniorPage&&busy} style={[styles.deleteButton,seniorPage&&styles.largeAction]} onPress={() => confirmDelete(item)}><Text style={[styles.deleteText,seniorPage&&styles.seniorDeleteText]}>{family ? "Đề xuất xóa" : "Xóa"}</Text></Pressable>
-              </View>
+              {family ? (
+                <>
+                  <View style={styles.caregiverActions}>
+                    {item.status === "active" && (
+                      <Pressable accessibilityRole="button" disabled={busy} style={[styles.primaryButton, styles.caregiverPrimary]} onPress={openSchedule}>
+                        <Clock size={19} color={colors.white}/>
+                        <Text style={styles.primaryText}>Ghi nhận đã uống</Text>
+                      </Pressable>
+                    )}
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: openMedicationActions === item.id }}
+                      disabled={busy} style={styles.moreButton} onPress={() => setOpenMedicationActions(value => value === item.id ? null : item.id)}>
+                      <MoreHorizontal size={21} color={colors.primaryDark}/>
+                      <Text style={styles.moreButtonText}>Thao tác khác</Text>
+                    </Pressable>
+                  </View>
+                  {openMedicationActions === item.id && (
+                    <View style={styles.actionMenu}>
+                      <Pressable accessibilityRole="button" disabled={busy} style={styles.menuAction} onPress={() => { setOpenMedicationActions(null); openEdit(item); }}>
+                        <Text style={styles.menuActionText}>Đề xuất chỉnh sửa</Text>
+                      </Pressable>
+                      {item.status === "active" && <Pressable accessibilityRole="button" disabled={busy} style={styles.menuAction} onPress={() => { setOpenMedicationActions(null); confirmStop(item); }}>
+                        <Text style={styles.menuActionText}>Đề xuất ngừng</Text>
+                      </Pressable>}
+                      <Pressable accessibilityRole="button" disabled={busy} style={[styles.menuAction, styles.menuDelete]} onPress={() => { setOpenMedicationActions(null); confirmDelete(item); }}>
+                        <Text style={styles.menuDeleteText}>Đề xuất xóa</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </>
+              ) : (
+                <View style={[styles.actions, seniorPage && styles.detailActions]}>
+                  {item.status === "active" && <Pressable disabled={busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={openSchedule}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>Xác nhận theo lịch</Text></Pressable>}
+                  <Pressable disabled={busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={() => openEdit(item)}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>Chỉnh sửa</Text></Pressable>
+                  {item.status === "active" && <Pressable disabled={busy} style={[styles.secondaryButton,seniorPage&&styles.largeAction]} onPress={() => confirmStop(item)}><Text style={[styles.secondaryText,seniorPage&&styles.seniorActionText]}>Ngừng dùng</Text></Pressable>}
+                  {!family && item.status === "inactive" && <Pressable disabled={busy} style={styles.primaryButton} onPress={() => confirmReactivate(item)}><Text style={styles.primaryText}>Sử dụng lại</Text></Pressable>}
+                  <Pressable disabled={busy} style={[styles.deleteButton,seniorPage&&styles.largeAction]} onPress={() => confirmDelete(item)}><Text style={[styles.deleteText,seniorPage&&styles.seniorDeleteText]}>Xóa</Text></Pressable>
+                </View>
+              )}
               </>}
             </View>
           ))}
@@ -818,6 +935,13 @@ function MedicationContent({
       </Modal>
     </View>
   );
+}
+
+function formatMedicationTimestamp(value?: Date) {
+  if (!value) return "Đang cập nhật";
+  const time = value.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false });
+  const date = value.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric" });
+  return time + " - " + date;
 }
 
 function requestAction(type: MedicationRequestType | null) {
@@ -973,6 +1097,35 @@ const styles = StyleSheet.create({
   count: { minWidth: 38, height: 38, borderRadius: 13, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   countText: { color: colors.primaryDark, fontWeight: "800", fontSize: 16 },
   selectorGroup: { gap: 7 },
+  profileCard: { gap: 12, padding: 15, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  profileHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  profileName: { color: colors.text, fontSize: 19, lineHeight: 25, fontWeight: "800", marginTop: 2 },
+  profileMeta: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 2 },
+  profileSwitch: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 11, backgroundColor: colors.soft },
+  profileSwitchText: { color: colors.primaryDark, fontSize: 14, fontWeight: "800" },
+  profileOptions: { gap: 8, paddingTop: 2 },
+  quickActions: { flexDirection: "row", gap: 10 },
+  quickAction: { flex: 1, minWidth: 0, minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  quickActionText: { flexShrink: 1, color: colors.primaryDark, fontSize: 14, lineHeight: 19, fontWeight: "800" },
+  sectionToggle: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
+  sectionSummary: { gap: 4, paddingTop: 9, borderTopWidth: 1, borderTopColor: colors.border },
+  caregiverSection: { backgroundColor: colors.surface, padding: 14, gap: 10 },
+  caregiverCard: { padding: 16, gap: 10, backgroundColor: colors.surface },
+  caregiverName: { fontSize: 20, lineHeight: 26 },
+  caregiverStrength: { fontSize: 15, lineHeight: 21 },
+  caregiverStatus: { fontSize: 13, paddingHorizontal: 10, paddingVertical: 6 },
+  caregiverDetail: { fontSize: 16, lineHeight: 23 },
+  caregiverSourceImage: { minHeight: 48, paddingHorizontal: 14 },
+  caregiverSourceImageText: { fontSize: 14 },
+  caregiverActions: { flexDirection: "row", alignItems: "stretch", gap: 9, marginTop: 4 },
+  caregiverPrimary: { flex: 1, minHeight: 50, flexDirection: "row", gap: 8 },
+  moreButton: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.soft },
+  moreButtonText: { color: colors.primaryDark, fontSize: 14, fontWeight: "800" },
+  actionMenu: { gap: 7, padding: 9, borderRadius: 13, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
+  menuAction: { minHeight: 46, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  menuActionText: { color: colors.primaryDark, fontSize: 15, fontWeight: "700" },
+  menuDelete: { backgroundColor: "#FFF0F0", borderColor: "#F3C9C7" },
+  menuDeleteText: { color: "#A52822", fontSize: 15, fontWeight: "800" },
   requestPanel: { gap: 9, padding: 12, borderRadius: 14, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
   requestHeading: { color: colors.text, fontSize: 16, fontWeight: "800" },
   requestCard: { gap: 6, padding: 10, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
@@ -993,6 +1146,7 @@ const styles = StyleSheet.create({
   tab: { flex: 1, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 6, backgroundColor: colors.background, alignItems: "center" },
   tabActive: { backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.primary },
   tabText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  familyTabText: { fontSize: 14, lineHeight: 19 },
   tabTextActive: { color: colors.primaryDark },
   medicationCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 15, padding: 12, gap: 6 },
   sourceImageButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.soft, borderRadius: 10, minHeight: 42, paddingHorizontal: 12, paddingVertical: 9, alignItems: "center", justifyContent: "center", marginTop: 4 },
