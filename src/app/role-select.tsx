@@ -1,4 +1,3 @@
-
 import { useRouter } from "expo-router";
 import {
   Pressable,
@@ -9,13 +8,18 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { colors } from "@/theme";
+import { colors, typography } from "@/theme";
 
 type UserRole = "senior" | "family";
 
 function RoleIcon({ role }: { role: UserRole }) {
   return (
-    <View style={styles.iconTile}>
+    <View
+      style={[
+        styles.iconTile,
+        role === "family" && styles.iconTileFamily,
+      ]}
+    >
       <View style={styles.personIcon}>
         {role === "senior" ? (
           <>
@@ -63,6 +67,7 @@ export default function RoleSelectionScreen() {
       android_ripple={{ color: "#DCEFED" }}
       style={({ pressed }) => [
         styles.roleCard,
+        role === "senior" ? styles.roleCardSenior : styles.roleCardFamily,
         narrow && styles.roleCardNarrow,
         compact && styles.roleCardCompact,
         pressed && styles.roleCardPressed,
@@ -73,9 +78,20 @@ export default function RoleSelectionScreen() {
           <RoleIcon role={role} />
 
           <View style={styles.roleContent}>
-            <Text style={styles.roleTitle}>{title}</Text>
-
-            <Text style={styles.roleDescription}>
+            <Text
+              style={[
+                styles.roleTitle,
+                narrow && styles.roleTitleNarrow,
+              ]}
+            >
+              {title}
+            </Text>
+            <Text
+              style={[
+                styles.roleDescription,
+                narrow && styles.roleDescriptionNarrow,
+              ]}
+            >
               {description}
             </Text>
           </View>
@@ -83,15 +99,11 @@ export default function RoleSelectionScreen() {
           <View
             style={[
               styles.arrowContainer,
+              narrow && styles.arrowContainerNarrow,
               pressed && styles.arrowContainerPressed,
             ]}
           >
-            <Text
-              style={[
-                styles.arrow,
-                pressed && styles.arrowPressed,
-              ]}
-            >
+            <Text style={[styles.arrow, pressed && styles.arrowPressed]}>
               {pressed ? "✓" : "›"}
             </Text>
           </View>
@@ -101,10 +113,7 @@ export default function RoleSelectionScreen() {
   );
 
   return (
-    <SafeAreaView
-      style={styles.safeArea}
-      edges={["top", "bottom"]}
-    >
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -118,7 +127,6 @@ export default function RoleSelectionScreen() {
             compact && styles.containerCompact,
           ]}
         >
-          {/* BACK BUTTON */}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Quay lại"
@@ -133,40 +141,41 @@ export default function RoleSelectionScreen() {
             <Text style={styles.backText}>Quay lại</Text>
           </Pressable>
 
-          {/* TITLE */}
           <View
             style={[
               styles.introduction,
               compact && styles.introductionCompact,
             ]}
           >
-            <Text style={[styles.title, narrow && styles.titleNarrow]}>
-              Bạn sử dụng MediCare AI{"\n"}với vai trò nào?
-            </Text>
-
-            <Text style={styles.description}>
-              Chọn vai trò phù hợp để bắt đầu sử dụng ứng dụng.
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, narrow && styles.titleNarrow]}
+            >
+              Bạn dùng MediCare AI{"\n"}với vai trò nào?
             </Text>
           </View>
 
-          {/* ROLE OPTIONS */}
           <View style={styles.roleList}>
             {renderRoleCard(
               "senior",
               "Người cao tuổi",
-              "Quản lý thuốc, theo dõi lịch uống và xác nhận uống thuốc hằng ngày.",
+              "Quản lý thuốc, theo dõi sức khỏe",
             )}
 
             {renderRoleCard(
               "family",
               "Người thân",
-              "Theo dõi lịch uống thuốc, nhận thông báo và đồng hành chăm sóc người thân.",
+              "Chăm sóc và theo dõi người thân",
             )}
           </View>
 
-          {/* HELPER TEXT */}
-          <Text style={styles.helperText}>
-            Chọn vai trò phù hợp để tiếp tục tạo tài khoản.
+          <Text
+            style={[
+              styles.helperText,
+              compact && styles.helperTextCompact,
+            ]}
+          >
+            Chọn vai trò để tiếp tục.
           </Text>
         </View>
       </ScrollView>
@@ -188,36 +197,36 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 560,
     alignSelf: "center",
-    paddingTop: 4,
-    paddingBottom: 20,
+    paddingTop: 8,
+    paddingBottom: 24,
   },
 
   containerCompact: {
-    paddingTop: 0,
-    paddingBottom: 14,
+    paddingTop: 2,
+    paddingBottom: 16,
   },
 
-  // BACK BUTTON
   backButton: {
-    minHeight: 44,
+    minHeight: 48,
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 4,
-    marginBottom: 10,
-    gap: 3,
+    marginBottom: 22,
+    gap: 4,
   },
 
   backArrow: {
     color: colors.primary,
-    fontSize: 29,
-    lineHeight: 32,
+    fontSize: 32,
+    lineHeight: 36,
     fontWeight: "500",
   },
 
   backText: {
     color: colors.primary,
-    fontSize: 16,
+    fontSize: 18,
+    lineHeight: 26,
     fontWeight: "700",
   },
 
@@ -225,52 +234,40 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
 
-  // INTRODUCTION
   introduction: {
-    gap: 7,
-    marginBottom: 16,
+    marginBottom: 28,
   },
 
   introductionCompact: {
-    marginBottom: 13,
+    marginBottom: 20,
   },
 
   title: {
+    ...typography.screenTitle,
     color: colors.text,
-    fontSize: 23,
-    lineHeight: 31,
-    fontWeight: "800",
+    letterSpacing: -0.5,
   },
 
   titleNarrow: {
-    fontSize: 20,
-    lineHeight: 28,
+    fontSize: 29,
+    lineHeight: 37,
+    letterSpacing: -0.3,
   },
 
-  description: {
-    color: colors.muted,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-
-  // ROLE CARDS
   roleList: {
-    gap: 12,
+    gap: 16,
   },
 
   roleCard: {
-    minHeight: 120,
+    minHeight: 150,
     width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderColor: colors.border,
     borderWidth: 1.5,
-    borderRadius: 20,
-    paddingHorizontal: 15,
-    paddingVertical: 16,
-    gap: 12,
-
+    borderRadius: 26,
+    paddingHorizontal: 16,
+    paddingVertical: 18,
+    gap: 14,
     shadowColor: "#17383D",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
@@ -278,45 +275,59 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
 
+  roleCardSenior: {
+    backgroundColor: colors.softMint,
+    borderColor: colors.borderMint,
+  },
+
+  roleCardFamily: {
+    backgroundColor: colors.softWarm,
+    borderColor: colors.borderWarm,
+  },
+
   roleCardNarrow: {
-    paddingHorizontal: 11,
+    minHeight: 138,
+    paddingHorizontal: 12,
     gap: 10,
   },
 
   roleCardCompact: {
+    minHeight: 130,
     paddingVertical: 14,
   },
 
   roleCardPressed: {
-    backgroundColor: "#E8F5F3",
+    backgroundColor: "#E1F2EF",
     borderColor: colors.primary,
     shadowOpacity: 0.02,
     elevation: 0,
   },
 
-  // ICON
   iconTile: {
-    width: 56,
-    height: 56,
+    width: 76,
+    height: 76,
     flexShrink: 0,
-    borderRadius: 16,
-    backgroundColor: "#E7F3F1",
+    borderRadius: 22,
+    backgroundColor: colors.iconMint,
     alignItems: "center",
     justifyContent: "center",
   },
 
+  iconTileFamily: {
+    backgroundColor: colors.iconWarm,
+  },
+
   personIcon: {
-    width: 36,
-    height: 36,
+    width: 46,
+    height: 44,
     position: "relative",
   },
 
-  // SENIOR ICON
   seniorHead: {
     position: "absolute",
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: colors.primary,
     top: 1,
     alignSelf: "center",
@@ -324,43 +335,42 @@ const styles = StyleSheet.create({
 
   seniorBody: {
     position: "absolute",
-    width: 29,
-    height: 18,
-    borderTopLeftRadius: 15,
-    borderTopRightRadius: 15,
-    borderBottomLeftRadius: 5,
-    borderBottomRightRadius: 5,
+    width: 36,
+    height: 23,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
     backgroundColor: colors.primary,
     bottom: 1,
     alignSelf: "center",
   },
 
-  // FAMILY ICON
   familyHead: {
     position: "absolute",
-    width: 13,
-    height: 13,
-    borderRadius: 7,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     backgroundColor: colors.primary,
-    top: 3,
+    top: 2,
   },
 
   familyHeadLeft: {
-    left: 4,
+    left: 5,
   },
 
   familyHeadRight: {
-    right: 4,
+    right: 5,
   },
 
   familyBody: {
     position: "absolute",
-    width: 20,
-    height: 15,
-    borderTopLeftRadius: 11,
-    borderTopRightRadius: 11,
-    borderBottomLeftRadius: 5,
-    borderBottomRightRadius: 5,
+    width: 25,
+    height: 19,
+    borderTopLeftRadius: 13,
+    borderTopRightRadius: 13,
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
     backgroundColor: colors.primary,
     bottom: 1,
   },
@@ -373,34 +383,46 @@ const styles = StyleSheet.create({
     right: 0,
   },
 
-  // CARD CONTENT
   roleContent: {
     flex: 1,
     minWidth: 0,
-    gap: 5,
+    gap: 6,
   },
 
   roleTitle: {
+    ...typography.cardTitle,
     color: colors.text,
-    fontSize: 18,
-    lineHeight: 25,
-    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+
+  roleTitleNarrow: {
+    fontSize: 21,
+    lineHeight: 28,
   },
 
   roleDescription: {
+    ...typography.body,
     color: colors.muted,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 17,
+    lineHeight: 25,
   },
 
-  // ARROW / PRESS FEEDBACK
+  roleDescriptionNarrow: {
+    fontSize: 16,
+    lineHeight: 23,
+  },
+
   arrowContainer: {
-    width: 40,
-    height: 44,
+    width: 34,
+    height: 48,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 22,
+    borderRadius: 24,
+  },
+
+  arrowContainerNarrow: {
+    width: 26,
   },
 
   arrowContainerPressed: {
@@ -409,21 +431,23 @@ const styles = StyleSheet.create({
 
   arrow: {
     color: colors.primary,
-    fontSize: 30,
-    lineHeight: 36,
+    fontSize: 36,
+    lineHeight: 42,
     fontWeight: "600",
   },
 
   arrowPressed: {
-    fontSize: 23,
+    fontSize: 27,
   },
 
-  // HELPER TEXT
   helperText: {
-    marginTop: 12,
+    ...typography.supporting,
     color: colors.muted,
-    fontSize: 13,
-    lineHeight: 20,
+    marginTop: 22,
     textAlign: "center",
+  },
+
+  helperTextCompact: {
+    marginTop: 16,
   },
 });
