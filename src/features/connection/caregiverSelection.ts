@@ -14,8 +14,3 @@ export function invitePresentation(status: string | null, createdAt: number | nu
   const remainingMs = Math.max(0, createdAt + ttl - now);
   return {state:remainingMs > 0 ? "active" : "expired",remainingMs};
 }
-
-// Binding a press is pure; read the clock only when the native button is pressed.
-export function bindInvitePress(action: (copy: boolean, pressedAt: number) => void, copy: boolean, clock: () => number = Date.now): () => void {
-  return () => action(copy, clock());
-}
