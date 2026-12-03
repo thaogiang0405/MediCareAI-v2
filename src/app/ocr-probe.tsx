@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ChevronLeft, ChevronDown, ChevronRight, FileImage, ImagePlus, Info, ScanSearch, ShieldCheck, Trash2, UserRound, Check, Plus } from "lucide-react-native";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -16,6 +16,7 @@ import {
   type MedicationDraft, type MedicationForm,
 } from "@/features/medication/validation";
 import { parsePrescriptionText } from "@/features/medication/prescriptionParser";
+import MedicationTimePicker from "@/features/medication/MedicationTimePicker";
 
 type SelectedImage = { uri: string; base64: string; width: number; height: number; source: "camera" | "library" };
 type Job = { image: string };
@@ -84,9 +85,6 @@ export default function OcrProbe() {
   const [drafts, setDrafts] = useState<MedicationDraft[]>([]);
   const [sourceNameLines, setSourceNameLines] = useState<string[]>([]);
   const [nameConfirmed, setNameConfirmed] = useState<boolean[]>([]);
-  const [timePickerTarget, setTimePickerTarget] = useState<{ draftIndex: number; timeIndex: number } | null>(null);
-  const [pickerHour, setPickerHour] = useState<number | null>(null);
-  const [pickerMinute, setPickerMinute] = useState<number | null>(null);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -111,7 +109,7 @@ export default function OcrProbe() {
   function resetResult() {
     resultScroll.current = false; setStatus(""); setOcrOutcome("idle");
     setError(""); setCandidates([]); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false);
-    setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setTimePickerTarget(null); setParseWarnings([]); setSaveError("");
+    setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); setSaveError("");
   }
 
   async function pick(camera: boolean) {
@@ -200,20 +198,6 @@ export default function OcrProbe() {
     setDrafts(current => current.map((draft, itemIndex) => itemIndex === index
       ? { ...draft, intakeTimes: draft.intakeTimes.map((time, currentIndex) => currentIndex === timeIndex ? value : time) }
       : draft));
-  }
-
-  function openTimePicker(index: number, timeIndex: number, currentTime: string) {
-    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(currentTime);
-    setPickerHour(match ? Number(match[1]) : null);
-    setPickerMinute(match ? Number(match[2]) : null);
-    setTimePickerTarget({ draftIndex: index, timeIndex });
-  }
-
-  function confirmTimeSelection() {
-    if (!timePickerTarget || pickerHour === null || pickerMinute === null) return;
-    updateTime(timePickerTarget.draftIndex, timePickerTarget.timeIndex,
-      String(pickerHour).padStart(2, "0") + ":" + String(pickerMinute).padStart(2, "0"));
-    setTimePickerTarget(null);
   }
 
   function addManualDraft() {
@@ -421,13 +405,15 @@ export default function OcrProbe() {
                   <Text style={[styles.choiceText, draft.frequency === count && styles.choiceTextActive]}>{count} lần</Text>
                 </Pressable>)}
               </View>
-              {draft.intakeTimes.map((time, timeIndex) => <View key={timeIndex} style={styles.field}>
-                <Text style={styles.fieldLabel}>Giờ uống lần {timeIndex + 1} *</Text>
-                <Pressable accessibilityRole="button" disabled={saving} onPress={() => openTimePicker(index, timeIndex, time)} style={[styles.input, styles.timeButton]}>
-                  <Text style={[styles.timeButtonText, !time && styles.timePlaceholder]}>{time || "Chạm để chọn giờ uống"}</Text>
-                  <Text style={styles.timeButtonAction}>Chọn giờ</Text>
-                </Pressable>
-              </View>)}
+              {draft.intakeTimes.map((time, timeIndex) => (
+                <MedicationTimePicker
+                  key={timeIndex}
+                  label={"Giờ uống lần " + (timeIndex + 1) + " *"}
+                  value={time}
+                  disabled={saving}
+                  onChange={value => updateTime(index, timeIndex, value)}
+                />
+              ))}
               <Text style={styles.fieldLabel}>Hướng dẫn sử dụng</Text>
               <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.directionsText} onChangeText={value => updateDraft(index, { directionsText: value })} style={[styles.input, styles.multiline]} multiline placeholder="Ví dụ: sau ăn" />
               {!!validation && <Text style={styles.error}>{validation}</Text>}
@@ -444,37 +430,7 @@ export default function OcrProbe() {
           {!canSave && <Text style={styles.muted}>Chưa thể lưu: hãy hoàn thiện thông tin, chọn giờ uống và xác nhận đã đối chiếu tên của từng thuốc với ảnh gốc.</Text>}
         </View>}
       </ScrollView>
-      <Modal visible={timePickerTarget !== null} transparent animationType="slide" onRequestClose={() => setTimePickerTarget(null)}>
-        <View style={styles.timePickerOverlay}>
-          <View style={styles.timePickerCard}>
-            <Text style={styles.heading}>Chọn giờ uống</Text>
-            <Text style={styles.muted}>Chạm chọn một số ở cột giờ và một số ở cột phút.</Text>
-            <View style={styles.timePickerColumns}>
-              <View style={styles.timePickerColumn}>
-                <Text style={styles.fieldLabel}>Giờ</Text>
-                <ScrollView style={styles.timePickerScroll} contentContainerStyle={styles.timePickerOptions}>
-                  {Array.from({ length: 24 }, (_, hour) => <Pressable key={hour} accessibilityRole="button" accessibilityState={{ selected: pickerHour === hour }} onPress={() => setPickerHour(hour)} style={[styles.timePickerOption, pickerHour === hour && styles.timePickerOptionActive]}>
-                    <Text style={[styles.timePickerOptionText, pickerHour === hour && styles.timePickerOptionTextActive]}>{String(hour).padStart(2, "0")}</Text>
-                  </Pressable>)}
-                </ScrollView>
-              </View>
-              <View style={styles.timePickerColumn}>
-                <Text style={styles.fieldLabel}>Phút</Text>
-                <ScrollView style={styles.timePickerScroll} contentContainerStyle={styles.timePickerOptions}>
-                  {Array.from({ length: 60 }, (_, minute) => <Pressable key={minute} accessibilityRole="button" accessibilityState={{ selected: pickerMinute === minute }} onPress={() => setPickerMinute(minute)} style={[styles.timePickerOption, pickerMinute === minute && styles.timePickerOptionActive]}>
-                    <Text style={[styles.timePickerOptionText, pickerMinute === minute && styles.timePickerOptionTextActive]}>{String(minute).padStart(2, "0")}</Text>
-                  </Pressable>)}
-                </ScrollView>
-              </View>
-            </View>
-            <Text style={styles.timePickerPreview}>Giờ đã chọn: {pickerHour === null || pickerMinute === null ? "Chưa chọn đủ" : String(pickerHour).padStart(2, "0") + ":" + String(pickerMinute).padStart(2, "0")}</Text>
-            <View style={styles.row}>
-              <Pressable accessibilityRole="button" style={[styles.secondary, styles.timePickerAction]} onPress={() => setTimePickerTarget(null)}><Text style={styles.secondaryText}>Hủy</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={pickerHour === null || pickerMinute === null} style={[styles.primary, styles.timePickerAction, (pickerHour === null || pickerMinute === null) && styles.disabled]} onPress={confirmTimeSelection}><Text style={styles.primaryText}>Xác nhận giờ</Text></Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+odal>
     </SafeAreaView>
   );
 }
@@ -524,23 +480,6 @@ const styles = StyleSheet.create({
   checkboxBoxActive: { borderColor: colors.primary, backgroundColor: colors.primary },
   checkboxMark: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
   nameConfirmText: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: "600" },
-  timeButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  timeButtonText: { color: colors.text, fontSize: 15, fontWeight: "700" },
-  timePlaceholder: { color: colors.muted, fontWeight: "400" },
-  timeButtonAction: { color: colors.primary, fontSize: 13, fontWeight: "700" },
-  timePickerOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 16 },
-  timePickerCard: { width: "100%", maxWidth: 420, maxHeight: "85%", backgroundColor: colors.surface, borderRadius: 18, padding: 16, gap: 12 },
-  timePickerColumns: { flexDirection: "row", gap: 12 },
-  timePickerColumn: { flex: 1, gap: 6 },
-  timePickerScroll: { height: 220, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
-  timePickerOptions: { padding: 6, gap: 4 },
-  timePickerOption: { minHeight: 46, alignItems: "center", justifyContent: "center", borderRadius: 7 },
-  timePickerOptionActive: { backgroundColor: colors.primary },
-  timePickerOptionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  timePickerOptionTextActive: { color: "#FFFFFF" },
-  timePickerPreview: { textAlign: "center", color: colors.text, fontSize: 17, fontWeight: "800" },
-  timePickerAction: { flex: 1 },
-
   draftHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   removeText: { color: "#B42318", fontSize: 14, fontWeight: "700" },
   input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.surface, paddingHorizontal: 11, paddingVertical: 9, color: colors.text, fontSize: 15 },

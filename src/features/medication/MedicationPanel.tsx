@@ -10,6 +10,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
 import SeniorMedicationDetail from "./SeniorMedicationDetail";
+import MedicationTimePicker from "./MedicationTimePicker";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
 import { selectRequestedConnection } from "@/features/connection/caregiverSelection";
 import {
@@ -887,7 +888,16 @@ function MedicationContent({
               <Pressable accessibilityLabel="Tăng số lần" disabled={busy || draft.frequency >= 6} onPress={() => changeFrequency(draft.frequency + 1)} style={[styles.stepButton, draft.frequency >= 6 && styles.disabled]}><Text style={styles.stepText}>+</Text></Pressable>
             </View>
             <Text style={styles.muted}>Chọn từ 1 đến 6 lần theo đơn thuốc.</Text>
-            {draft.intakeTimes.map((time,index)=>seniorPage ? <SeniorTimeField key={index} label={"Giờ uống lần " + (index+1)} value={time} disabled={busy} onChange={value=>patch("intakeTimes",draft.intakeTimes.map((current,i)=>i===index?value:current))}/> : <Field key={index} label={"Giờ uống lần " + (index + 1)} value={time} onChange={value => patch("intakeTimes", draft.intakeTimes.map((current, i) => i === index ? value : current))} placeholder="08:00" />)}
+            {draft.intakeTimes.map((time, index) => (
+              <MedicationTimePicker
+                key={index}
+                label={"Giờ uống lần " + (index + 1)}
+                value={time}
+                disabled={busy}
+                large={seniorPage}
+                onChange={value => patch("intakeTimes", draft.intakeTimes.map((current, i) => i === index ? value : current))}
+              />
+            ))}
             {seniorPage && <><Text style={styles.muted}>Kiểm tra tất cả giờ uống theo đơn thuốc trước khi lưu.</Text><Text style={styles.formSection}>3. Thời gian và hướng dẫn</Text></>}
             <Field label="Hướng dẫn sử dụng" senior={seniorPage} error={seniorPage && formError.toLowerCase().includes("hướng dẫn sử dụng") ? formError : undefined} value={draft.directionsText} onChange={value => patch("directionsText", value)} placeholder="Theo chỉ định của bác sĩ" multiline />
             {seniorPage && /ngày bắt đầu|ngày kết thúc/i.test(formError) && <Text style={styles.error}>{formError}</Text>}
@@ -1043,37 +1053,6 @@ function Field({ label, value, onChange, placeholder, keyboardType, multiline, s
   return <View style={styles.field}><Text style={styles.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={senior ? colors.muted : undefined} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)} keyboardType={keyboardType} multiline={multiline} maxLength={500} style={[styles.input, senior && styles.seniorInput, multiline && styles.multiline, senior && focused && styles.focusedInput, !!error && styles.invalidInput]} />{!!error && <Text style={styles.error}>{error}</Text>}</View>;
 }
 
-function SeniorTimeField({label,value,onChange,disabled}:{label:string;value:string;onChange:(value:string)=>void;disabled:boolean}) {
-  const [open,setOpen]=useState(false);
-  const [hour,setHour]=useState<number|null>(null);
-  const [minute,setMinute]=useState<number|null>(null);
-  const [part,setPart]=useState<"hour"|"minute">("hour");
-  function begin(){
-    Keyboard.dismiss();
-    const valid=/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-    setHour(valid?Number(value.slice(0,2)):null);
-    setMinute(valid?Number(value.slice(3)):null);
-    setPart("hour");
-    setOpen(true);
-  }
-  const pad=(n:number)=>String(n).padStart(2,"0");
-  return <View style={styles.field}>
-    <Text style={styles.fieldLabel}>{label}</Text>
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:open,disabled}} disabled={disabled} style={[styles.input,styles.dateButton,styles.seniorInput]} onPress={()=>open?setOpen(false):begin()}>
-      <Text style={value?styles.dateText:styles.muted}>{value||"Chọn giờ và phút"}</Text><Clock size={20} color={colors.primary}/>
-    </Pressable>
-    {open && <View style={styles.timeBox}>
-      <View style={styles.row}>
-        <Pressable accessibilityRole="button" accessibilityState={{selected:part==="hour"}} style={[styles.timeChoice,styles.half,part==="hour"&&styles.choiceActive]} onPress={()=>setPart("hour")}><Text style={styles.dateText}>Giờ: {hour===null?"--":pad(hour)}</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{selected:part==="minute"}} style={[styles.timeChoice,styles.half,part==="minute"&&styles.choiceActive]} onPress={()=>setPart("minute")}><Text style={styles.dateText}>Phút: {minute===null?"--":pad(minute)}</Text></Pressable>
-      </View>
-      <Text style={styles.fieldLabel}>{part==="hour"?"Chọn giờ (24 giờ)":"Chọn phút"}</Text>
-      <View style={styles.formChoices}>{Array.from({length:part==="hour"?24:60},(_,n)=><Pressable accessibilityRole="button" accessibilityLabel={(part==="hour"?"Giờ ":"Phút ")+pad(n)} accessibilityState={{selected:(part==="hour"?hour:minute)===n}} disabled={disabled} key={n} style={[styles.timeChoice,(part==="hour"?hour:minute)===n&&styles.choiceActive]} onPress={()=>{if(part==="hour"){setHour(n);setPart("minute");}else setMinute(n);}}><Text style={styles.dateText}>{pad(n)}</Text></Pressable>)}</View>
-      <Pressable accessibilityRole="button" disabled={disabled||hour===null||minute===null} style={[styles.primaryButton,(disabled||hour===null||minute===null)&&styles.disabled]} onPress={()=>{if(hour!==null&&minute!==null){onChange(pad(hour)+":"+pad(minute));setOpen(false);}}}><Text style={styles.primaryText}>Áp dụng giờ uống</Text></Pressable>
-    </View>}
-  </View>;
-}
-
 const styles = StyleSheet.create({
   standalonePanel:{backgroundColor:colors.background,borderWidth:0,padding:0,gap:14},
   overview:{backgroundColor:colors.soft,borderRadius:16,padding:16},
@@ -1087,8 +1066,6 @@ const styles = StyleSheet.create({
   headerAction:{minHeight:48,justifyContent:"center",paddingHorizontal:6},
   formSection:{color:colors.primaryDark,fontSize:17,fontWeight:"800",marginTop:8},
   seniorInput:{minHeight:54,fontSize:16},focusedInput:{borderColor:colors.primary,borderWidth:2},invalidInput:{borderColor:"#B42318"},
-  timeBox:{borderWidth:1,borderColor:colors.border,borderRadius:14,padding:10,gap:10,backgroundColor:colors.surface},
-  timeChoice:{minWidth:48,minHeight:48,borderWidth:1,borderColor:colors.border,borderRadius:10,alignItems:"center",justifyContent:"center"},
   panel: { gap: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, padding: 15 },
   heading: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1 },
