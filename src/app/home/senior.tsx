@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Animated,
@@ -139,38 +139,33 @@ function EmergencyCallCard({
   const [contact, setContact] = useState<EmergencyContact | null>(null);
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(null);
   const [holding, setHolding] = useState(false);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
+
+  const uid = user?.uid;
+  const role = profile?.role;
 
   useEffect(() => {
-    if (!user || profile?.role !== "senior") return;
+    if (!uid || role !== "senior") return;
 
-    let stopContact: (() => void) | undefined;
-    let stopConnections: (() => void) | undefined;
-
-    try {
-      stopContact = watchEmergencyContact(
-        user.uid,
-        setContact,
-        () => setContact(null),
-        () => setContact(null),
-      );
-      stopConnections = watchConnections(
-        user.uid,
-        "senior",
-        setConnections,
-        () => setConnections(null),
-        () => setConnections(null),
-      );
-    } catch {
-      setContact(null);
-      setConnections(null);
-    }
+    const stopContact = watchEmergencyContact(
+      uid,
+      setContact,
+      () => setContact(null),
+      () => setContact(null),
+    );
+    const stopConnections = watchConnections(
+      uid,
+      "senior",
+      setConnections,
+      () => setConnections(null),
+      () => setConnections(null),
+    );
 
     return () => {
-      stopContact?.();
-      stopConnections?.();
+      stopContact();
+      stopConnections();
     };
-  }, [user?.uid, profile?.role]);
+  }, [uid, role]);
 
   const activeContact = contact && connections?.some(connection =>
     connection.id === contact.connectionId &&

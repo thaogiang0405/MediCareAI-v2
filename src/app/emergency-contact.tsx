@@ -31,7 +31,6 @@ export default function EmergencyContactScreen() {
   const { user, profile } = useAuth();
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(null);
   const [contact, setContact] = useState<EmergencyContact | null>(null);
-  const [contactLoaded, setContactLoaded] = useState(false);
   const [selectedConnectionId, setSelectedConnectionId] = useState("");
   const [phone, setPhone] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -39,61 +38,51 @@ export default function EmergencyContactScreen() {
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
 
+  const uid = user?.uid;
+  const role = profile?.role;
+
   useEffect(() => {
-    if (!user || profile?.role !== "senior") return;
+    if (!uid || role !== "senior") return;
 
-    let stopConnections: (() => void) | undefined;
-    let stopContact: (() => void) | undefined;
+    const stopConnections = watchConnections(
+      uid,
+      "senior",
+      value => {
+        setConnections(value);
+        setConnectionError("");
+      },
+      error => {
+        setConnections(null);
+        setConnectionError(connectionErrorMessage(error));
+      },
+      () => setConnections(null),
+    );
 
-    try {
-      stopConnections = watchConnections(
-        user.uid,
-        "senior",
-        value => {
-          setConnections(value);
-          setConnectionError("");
-        },
-        error => {
-          setConnections(null);
-          setConnectionError(connectionErrorMessage(error));
-        },
-        () => setConnections(null),
-      );
-
-      stopContact = watchEmergencyContact(
-        user.uid,
-        value => {
-          setContact(value);
-          setContactLoaded(true);
-          setContactError("");
-        },
-        error => {
-          setContactLoaded(true);
-          setContactError(error.message || "Chưa tải được liên hệ khẩn cấp.");
-        },
-        () => setContactLoaded(false),
-      );
-    } catch {
-      setConnectionError("Chưa kết nối được dữ liệu. Vui lòng thử lại.");
-      setContactError("Chưa tải được liên hệ khẩn cấp.");
-    }
+    const stopContact = watchEmergencyContact(
+      uid,
+      value => {
+        setContact(value);
+        setContactError("");
+        if (value) {
+          setSelectedConnectionId(value.connectionId);
+          setPhone(value.phoneNumber);
+        } else {
+          setSelectedConnectionId("");
+          setPhone("");
+        }
+      },
+      error => {
+        setContactError(error.message || "Chưa tải được liên hệ khẩn cấp.");
+      },
+    );
 
     return () => {
-      stopConnections?.();
-      stopContact?.();
+      stopConnections();
+      stopContact();
     };
-  }, [user?.uid, profile?.role, retry]);
+  }, [uid, role, retry]);
 
-  useEffect(() => {
-    if (!contactLoaded) return;
-    if (contact) {
-      setSelectedConnectionId(contact.connectionId);
-      setPhone(contact.phoneNumber);
-    } else {
-      setSelectedConnectionId("");
-      setPhone("");
-    }
-  }, [contactLoaded, contact?.connectionId, contact?.phoneNumber]);
+
 
   if (!user || !profile || profile.role !== "senior") return null;
 
