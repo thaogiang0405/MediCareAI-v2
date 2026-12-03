@@ -253,7 +253,18 @@ function PersonIdentity({person}: {person: ConnectionRecord}) {
   const name = person.seniorDisplayName.trim() || "Người cao tuổi";
   return <View style={[s.row, s.flex]}><View style={s.avatar}><Text style={s.avatarText}>{name.charAt(0).toUpperCase()}</Text></View><View style={s.flex}><Text style={s.name}>{name}</Text><View style={s.row}><View style={s.dot}/><Text style={s.connected}>Đã kết nối</Text></View></View></View>;
 }
-function Button({label, onPress, onPressTime, icon, disabled = false, secondary = false, flex = false, loading: spinning = false, accessibilityLabel}: {label: string; onPress: () => void; onPressTime?: (pressedAt: number) => void; icon?: ReactNode; disabled?: boolean; secondary?: boolean; flex?: boolean; loading?: boolean; accessibilityLabel?: string}) {
+function Button({label, onPress, onPressTime, icon, disabled = false, secondary = false, flex = false, loading: spinning = false, accessibilityLabel}: {
+  label: string;
+  icon?: ReactNode;
+  disabled?: boolean;
+  secondary?: boolean;
+  flex?: boolean;
+  loading?: boolean;
+  accessibilityLabel?: string;
+} & (
+  | { onPress: () => void; onPressTime?: never }
+  | { onPress?: never; onPressTime: (pressedAt: number) => void }
+)) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{disabled, busy: spinning}} disabled={disabled} onPress={onPressTime ? () => onPressTime(Date.now()) : onPress} style={({pressed}) => [s.button, secondary && s.secondary, flex && s.buttonFlex, disabled && s.disabled, spinning && s.spinning, pressed && s.pressed]}>
     {spinning ? <ActivityIndicator color={colors.white}/> : icon}<Text style={[s.buttonText, secondary && s.link, disabled && !spinning && s.disabledText]}>{label}</Text>
   </Pressable>;
