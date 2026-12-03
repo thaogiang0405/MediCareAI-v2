@@ -8,6 +8,7 @@ import {useAuth} from "@/features/auth/AuthProvider";
 import type {Profile} from "@/features/profile/profile";
 import {watchConnections,type ConnectionRecord} from "@/features/connection/connection";
 import {colors} from "@/theme";
+import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import {Calendar} from "@/features/medication/MedicationPanel";
 import {confirmScheduledDose,type MedicationIntakeLogRecord} from "@/features/medication/medication";
 import {buildDoses,doseStatus,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
@@ -27,8 +28,13 @@ export default function MedicationScheduleScreen(){
   const params=useLocalSearchParams<{seniorUid?:string}>();
   if(!user||!profile)return null;
   return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
-    <View style={s.header}><Action label="‹  Quay lại" onPress={()=>{if(router.canGoBack())router.back();else router.replace(profile.role==="senior"?"/home/senior":"/home/family");}}/><Text style={s.headerTitle}>Lịch uống thuốc</Text></View>
-    <Owner key={user.uid} user={user} profile={profile} requestedUid={typeof params.seniorUid==="string"?params.seniorUid:""}/>
+    <View style={s.screenShell}>
+      <View style={s.mainContent}>
+        <View style={s.header}><Action label="‹  Quay lại" onPress={()=>{if(router.canGoBack())router.back();else router.replace(profile.role==="senior"?"/home/senior":"/home/family");}}/><Text style={s.headerTitle}>Lịch uống thuốc</Text></View>
+        <Owner key={user.uid} user={user} profile={profile} requestedUid={typeof params.seniorUid==="string"?params.seniorUid:""}/>
+      </View>
+      {profile.role === "family" && <CaregiverBottomNav active="medication" subpage/>}
+    </View>
   </SafeAreaView>;
 }
 function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedUid:string}){
@@ -44,7 +50,7 @@ function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedU
   const selected=connections?.find(item=>item.seniorUid===chosen)??connections?.[0];
   const uid=family?selected?.seniorUid??"":user.uid;
   const name=family?selected?.seniorDisplayName??"":profile.fullName;
-  return <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+  return <ScrollView style={s.ownerScroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     {family&&<View style={s.card}>
       <Text style={s.muted}>Hồ sơ đang theo dõi</Text><Text style={s.title}>{name||"Chưa chọn người thân"}</Text>
       {connections&&connections.length>1&&<Action label={picker?"Đóng danh sách":"Đổi người thân"} onPress={()=>setPicker(v=>!v)}/>}
@@ -165,7 +171,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   </>;
 }
 const s=StyleSheet.create({
-  safe:{flex:1,backgroundColor:colors.background},header:{flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:16,paddingVertical:6},
+  safe:{flex:1,backgroundColor:colors.background},screenShell:{flex:1},mainContent:{flex:1},ownerScroll:{flex:1},header:{flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:16,paddingVertical:6},
   headerTitle:{flex:1,color:colors.text,fontSize:21,fontWeight:"800"},content:{width:"100%",maxWidth:620,alignSelf:"center",padding:16,gap:12,paddingBottom:28},
   card:{padding:14,gap:10,borderRadius:15,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
   title:{color:colors.text,fontSize:17,fontWeight:"800",lineHeight:23},muted:{color:colors.muted,fontSize:14,lineHeight:20},

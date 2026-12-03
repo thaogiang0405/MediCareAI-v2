@@ -16,13 +16,34 @@ import {
 type Notice = { tone: "success" | "error"; text: string };
 type BusyAction = "create" | "copy" | "check" | "confirm" | "disconnect" | null;
 
-export default function ConnectionPanel({ role }: { role: Profile["role"] }) {
+export default function ConnectionPanel({
+  role,
+  initialExpandedConnectionId = null,
+}: {
+  role: Profile["role"];
+  initialExpandedConnectionId?: string | null;
+}) {
   const { user, profile } = useAuth();
   if (!user || !profile || profile.role !== role) return null;
-  return <ConnectionContent key={user.uid} user={user} profile={profile} />;
+  return (
+    <ConnectionContent
+      key={user.uid + ":" + (initialExpandedConnectionId ?? "")}
+      user={user}
+      profile={profile}
+      initialExpandedConnectionId={initialExpandedConnectionId}
+    />
+  );
 }
 
-function ConnectionContent({ user, profile }: { user: User; profile: Profile }) {
+function ConnectionContent({
+  user,
+  profile,
+  initialExpandedConnectionId,
+}: {
+  user: User;
+  profile: Profile;
+  initialExpandedConnectionId: string | null;
+}) {
   const family = profile.role === "family";
   const [people, setPeople] = useState<ConnectionRecord[] | null>(null);
   const [slot, setSlot] = useState<ConnectionInviteSlot | null>(null);
@@ -33,7 +54,7 @@ function ConnectionContent({ user, profile }: { user: User; profile: Profile }) 
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [expandedConnection, setExpandedConnection] = useState<string | null>(null);
+  const [expandedConnection, setExpandedConnection] = useState<string | null>(initialExpandedConnectionId);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const actionLock = useRef(false);
   const disconnectPromptOpen = useRef(false);

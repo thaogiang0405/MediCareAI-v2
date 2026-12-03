@@ -35,6 +35,7 @@ import {
   type HealthRecordDraft,
 } from "@/features/health/validation";
 import { colors } from "@/theme";
+import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 
 const METRIC_TYPES = Object.keys(HEALTH_METRICS) as HealthMetricType[];
 type MetricFilter = HealthMetricType | "all";
@@ -156,20 +157,25 @@ export default function HealthScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace(profile.role === "senior" ? "/home/senior" : "/home/family");
-          }}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹ Quay lại</Text>
-        </Pressable>
-        <Text style={styles.headerTitle}>Theo dõi sức khỏe</Text>
+      <View style={styles.screenShell}>
+        <View style={styles.mainContent}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (router.canGoBack()) router.back();
+                else router.replace(profile.role === "senior" ? "/home/senior" : "/home/family");
+              }}
+              style={styles.backButton}
+            >
+              <Text style={styles.backText}>‹ Quay lại</Text>
+            </Pressable>
+            <Text style={styles.headerTitle}>Theo dõi sức khỏe</Text>
+          </View>
+          <HealthContent key={user.uid} user={user} profile={profile} />
+        </View>
+        {profile.role === "family" && <CaregiverBottomNav active="health" />}
       </View>
-      <HealthContent key={user.uid} user={user} profile={profile} />
     </SafeAreaView>
   );
 }
@@ -348,6 +354,7 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
   return (
     <>
       <ScrollView
+        style={styles.healthScroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -732,6 +739,9 @@ function HealthContent({ user, profile }: { user: User; profile: Profile }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  screenShell: { flex: 1 },
+  mainContent: { flex: 1 },
+  healthScroll: { flex: 1 },
   header: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 10, gap: 5 },
   backButton: { alignSelf: "flex-start", minHeight: 30, justifyContent: "center" },
   backText: { color: colors.primary, fontSize: 15, fontWeight: "700" },
