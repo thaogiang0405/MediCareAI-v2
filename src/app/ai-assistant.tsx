@@ -141,7 +141,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
   const meterDiagnostics=useRef({samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,speechSamples:0,silenceSamples:0,nextLogAt:1000});
   const speechEndpoint=useRef(createSpeechEndpointDetector());
   const callTurnStartedAt=useRef<number|null>(null);
-  const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false),assistantSpeakingRef=useRef(false);
+  const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   useEffect(()=>{void loadVietnameseVoice();},[loadVietnameseVoice]);
   const discardVoice=useCallback(async()=>{
@@ -150,7 +150,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
     if(meterTimer.current){clearInterval(meterTimer.current);meterTimer.current=null;}
     if(callRestartTimer.current){clearTimeout(callRestartTimer.current);callRestartTimer.current=null;}
     voiceController.current?.abort();voiceController.current=null;
-    assistantSpeakingRef.current=false;
+    
     if(recordingRef.current){
       recordingRef.current=false;
       try{await recorder.stop();}catch{}
@@ -169,7 +169,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
   async function startRecording(forCall=false){
     if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||recordingTransitionRef.current||(forCall&&!callActiveRef.current))return;
     const setup=getVoiceSetupError();
-    if(setup){setError(setup);if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
+    if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
     startingRecordingRef.current=true;
     const ticket=++voiceVersion.current;
     try{
@@ -179,7 +179,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
       if(ticket!==voiceVersion.current||!alive.current)return;
       if(!permission.granted){
         setError("MediCare cần quyền micro để trò chuyện bằng giọng nói. Bạn có thể bật quyền trong Cài đặt iPhone.");
-        if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
         return;
       }
       await setAudioModeAsync({allowsRecording:true,playsInSilentMode:true,...(forCall?{shouldRouteThroughEarpiece:false}:{})});
@@ -226,7 +226,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
       try{await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});}catch{}
       if(ticket===voiceVersion.current&&alive.current){
         setError("Không thể bắt đầu ghi âm. Kiểm tra quyền micro và thử lại.");
-        if(forCall){assistantSpeakingRef.current=false;callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
+        if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}
       }
     }finally{
       startingRecordingRef.current=false;
@@ -291,7 +291,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
       }
     }
   }
-  const stopSpeech=useCallback(()=>{assistantSpeakingRef.current=false;speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
+  const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(null);},[]);
   async function startCall(){
     if(callActiveRef.current)return;
     const setup=getAssistantSetupError()??getVoiceSetupError();
@@ -420,8 +420,8 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
     const speechText=cleanAssistantText(text);
     if(!speechText){onDone?.();return;}
     if(__DEV__&&messageId===null&&callTurnStartedAt.current!==null){console.info("[MediCare latency] End of speech to TTS start="+(timestampMs()-callTurnStartedAt.current)+"ms");callTurnStartedAt.current=null;}
-    stopSpeech();assistantSpeakingRef.current=true;const ticket=++speechVersion.current;setSpeaking(messageId??-1);
-    const finish=()=>{if(alive.current&&ticket===speechVersion.current){assistantSpeakingRef.current=false;setSpeaking(null);onDone?.();}};
+    stopSpeech();const ticket=++speechVersion.current;setSpeaking(messageId??-1);
+    const finish=()=>{if(alive.current&&ticket===speechVersion.current){setSpeaking(null);onDone?.();}};
     void (async()=>{
       try{
         await Speech.stop();
