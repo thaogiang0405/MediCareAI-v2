@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Keyboard, Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import type { ScrollView } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Clock, X } from "lucide-react-native";
 import { colors } from "@/theme";
@@ -38,8 +38,8 @@ function parseTime(value: string) {
 }
 
 function WheelColumn({ label, values, selected, visible, onChange }: WheelColumnProps) {
-  const scrollRef = useRef<ScrollView | null>(null);
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const [scrollY] = useState(() => new Animated.Value(0));
   const repeatedValues = useMemo(
     () => Array.from({ length: WHEEL_REPEAT_CYCLES }, () => values).flat(),
     [values],
