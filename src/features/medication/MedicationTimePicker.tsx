@@ -51,7 +51,6 @@ function WheelColumn({ label, values, selected, visible, onChange }: WheelColumn
     const offset = index * WHEEL_ITEM_HEIGHT;
     const frame = requestAnimationFrame(() => {
       scrollRef.current?.scrollTo({ y: offset, animated: false });
-      scrollY.setValue(offset);
     });
     return () => cancelAnimationFrame(frame);
   }, [visible, selected, scrollY, values.length]);
