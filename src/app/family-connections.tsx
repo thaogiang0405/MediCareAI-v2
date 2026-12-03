@@ -45,23 +45,25 @@ function FamilyPeople({ user, profile, initialId }: { user: User; profile: Profi
   useEffect(() => {
     let active = true;
     const stops: (() => void)[] = [];
+    const failPeople = (error: unknown) => {
+      if (active) setPeopleSnapshot({ status: "error", message: connectionErrorMessage(error) });
+    };
+    const failSlot = (error: unknown) => {
+      if (active) setSlotSnapshot({ status: "error", message: connectionErrorMessage(error) });
+    };
     try {
       stops.push(watchConnections(user.uid, "family", value => {
         if (active) setPeopleSnapshot({ status: "ready", value: value.filter(c => c.familyUid === user.uid && c.status === "connected") });
-      }, error => {
-        if (active) setPeopleSnapshot({ status: "error", message: connectionErrorMessage(error) });
-      }, () => { if (active) setPeopleSnapshot(unverified); }));
+      }, failPeople, () => { if (active) setPeopleSnapshot(unverified); }));
     } catch (error) {
-      if (active) setPeopleSnapshot({ status: "error", message: connectionErrorMessage(error) });
+      failPeople(error);
     }
     try {
       stops.push(watchConnectionInviteSlot(user.uid, value => {
         if (active) setSlotSnapshot({ status: "ready", value });
-      }, error => {
-        if (active) setSlotSnapshot({ status: "error", message: connectionErrorMessage(error) });
-      }, () => { if (active) setSlotSnapshot(unverified); }));
+      }, failSlot, () => { if (active) setSlotSnapshot(unverified); }));
     } catch (error) {
-      if (active) setSlotSnapshot({ status: "error", message: connectionErrorMessage(error) });
+      failSlot(error);
     }
     const timer = setTimeout(() => {
       if (active) {
@@ -126,10 +128,16 @@ function FamilyPeople({ user, profile, initialId }: { user: User; profile: Profi
       setInviteNotice({ error: false, text: slot?.status === "active" ? "Đã tạo mã mới. Mã chưa dùng trước đó đã bị vô hiệu hóa. Hãy gửi mã mới cho người cao tuổi." : "Đã tạo mã. Hãy gửi mã cho người cao tuổi để xác nhận." });
     }, true);
   }
-  function shareCode(copy: boolean) {
+  function copyCode() {
+    shareCode(true, Date.now());
+  }
+  function shareInviteCode() {
+    shareCode(false, Date.now());
+  }
+  function shareCode(copy: boolean, pressedAt: number) {
     if (!validInvite || !slot || lock.current || busy) return;
-    if (invitePresentation(slot.status, slot.createdAt?.toMillis?.() ?? null, Date.now(), INVITE_TTL).state !== "active") {
-      setNow(Date.now());
+    if (invitePresentation(slot.status, slot.createdAt?.toMillis?.() ?? null, pressedAt, INVITE_TTL).state !== "active") {
+      setNow(pressedAt);
       return;
     }
     void run(copy ? "copy" : "share", async () => {
@@ -233,8 +241,8 @@ function FamilyPeople({ user, profile, initialId }: { user: User; profile: Profi
             <Text style={s.heading}>Còn {formatRemaining(invite.remainingMs)}</Text>
             <Text style={s.muted}>Hết hạn lúc {new Date(slot.createdAt.toMillis() + INVITE_TTL).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit"})}</Text>
             <View style={s.quickRow}>
-              <Button secondary label={busy === "copy" ? "Đang sao chép..." : "Sao chép mã"} icon={<Copy size={20} color={colors.primaryDark}/>} onPress={() => shareCode(true)} disabled={!!busy} flex/>
-              <Button secondary label="Chia sẻ mã" icon={<Share2 size={20} color={colors.primaryDark}/>} onPress={() => shareCode(false)} disabled={!!busy} flex/>
+              <Button secondary label={busy === "copy" ? "Đang sao chép..." : "Sao chép mã"} icon={<Copy size={20} color={colors.primaryDark}/>} onPress={copyCode} disabled={!!busy} flex/>
+              <Button secondary label="Chia sẻ mã" icon={<Share2 size={20} color={colors.primaryDark}/>} onPress={shareInviteCode} disabled={!!busy} flex/>
             </View>
           </View> : <View style={s.card}><Text style={s.body}>{invite.state === "expired" ? "Mã đã hết hạn. Hãy tạo mã mới để tiếp tục." : invite.state === "used" ? "Mã đã được sử dụng để xác nhận kết nối." : invite.state === "revoked" ? "Mã đã bị vô hiệu hóa." : invite.state === "unknown" ? "Chưa xác định được thời hạn mã. Hãy tải lại trạng thái." : "Bạn chưa tạo mã kết nối."}</Text>
             {invite.state === "unknown" && <Button secondary label="Tải lại trạng thái mã" onPress={reload} disabled={!!busy}/>}</View>}
