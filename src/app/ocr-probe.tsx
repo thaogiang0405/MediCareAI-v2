@@ -430,7 +430,6 @@ export default function OcrProbe() {
           {!canSave && <Text style={styles.muted}>Chưa thể lưu: hãy hoàn thiện thông tin, chọn giờ uống và xác nhận đã đối chiếu tên của từng thuốc với ảnh gốc.</Text>}
         </View>}
       </ScrollView>
-odal>
     </SafeAreaView>
   );
 }
