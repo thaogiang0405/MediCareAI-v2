@@ -213,6 +213,8 @@ test("only the elderly owner can save an active connected family member as emerg
 
   const senior = db("s1");
   const reference = emergencyContactRef(senior, "s1");
+  const empty = await assertSucceeds(getDoc(reference));
+  if (empty.exists()) throw new Error("Expected no emergency contact before setup.");
   await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
   const saved = await assertSucceeds(getDoc(reference));
   assertEqual(saved.data().contactName, names.f1);
