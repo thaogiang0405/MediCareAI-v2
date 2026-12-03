@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Camera, ChevronLeft, ChevronDown, ChevronRight, FileImage, ImagePlus, Info, ScanSearch, ShieldCheck, Trash2, UserRound, Check, Plus } from "lucide-react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -15,21 +16,21 @@ import {
   type MedicationDraft, type MedicationForm,
 } from "@/features/medication/validation";
 import { parsePrescriptionText } from "@/features/medication/prescriptionParser";
+import MedicationTimePicker from "@/features/medication/MedicationTimePicker";
 
 type SelectedImage = { uri: string; base64: string; width: number; height: number; source: "camera" | "library" };
-type Job = { image: string | null; width: number; height: number; source: "camera" | "library" | "sample"; started: number };
-type OcrCandidate = { id: string; label: string; confidence: number; text: string };
+type Job = { image: string };
+type OcrCandidate = { confidence: number; text: string };
 
 const MAX_BASE64_CHARS = 10 * 1024 * 1024;
 const MAX_OCR_MS = 240_000;
 
-function probeHtml(image: string | null): string {
+function probeHtml(image: string): string {
   const script = [
     "const input = " + JSON.stringify(image) + ";",
     "const send = value => window.ReactNativeWebView.postMessage(JSON.stringify(value));",
     "const clamp = n => Math.max(0, Math.min(255, n));",
     "function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}",
-    "function sample(){const c=canvas(1500,1000),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1500,1000);x.fillStyle='#111';x.font='bold 42px Arial';x.fillText('ĐƠN THUỐC MẪU - KHÔNG DÙNG ĐIỀU TRỊ',45,75);x.font='34px Arial';['1. DemoCare Alpha 250 mg','Mỗi lần 1 viên, ngày 2 lần.','08:00 và 20:00, sau ăn. Số lượng: 14 viên.','2. VitamiX Beta 10 mg','Mỗi lần 1 viên, ngày 1 lần.','07:30, sau bữa sáng.'].forEach((t,i)=>x.fillText(t,55,190+i*105));return c;}",
     "function working(src){const sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height;if(!sw||!sh)throw Error('invalid-image');const scale=Math.min(1,2000/Math.max(sw,sh)),w=Math.round(sw*scale),h=Math.round(sh*scale),c=canvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);return c;}",
     "function lum(d,i){return .299*d[i]+.587*d[i+1]+.114*d[i+2];}",
     "function percentile(hist,total,p){let n=0;for(let i=0;i<256;i++){n+=hist[i];if(n>=total*p)return i;}return 255;}",
@@ -38,7 +39,7 @@ function probeHtml(image: string | null): string {
     "function otsu(hist,total){let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sb=0,wb=0,max=-1,t=180;for(let i=0;i<256;i++){wb+=hist[i];if(!wb)continue;const wf=total-wb;if(!wf)break;sb+=i*hist[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*Math.pow(mb-mf,2);if(v>max){max=v;t=i;}}return Math.max(100,Math.min(225,t));}",
     "function binary(src){const w=src.width,h=src.height,id=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h),d=id.data,hist=new Uint32Array(256);for(let i=0;i<d.length;i+=4)hist[Math.round(d[i])]++;const t=otsu(hist,w*h);for(let i=0;i<d.length;i+=4){const v=d[i]<t?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}const c=canvas(w,h);c.getContext('2d').putImageData(id,0,0);return c;}",
     "async function loadRuntime(){await new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';s.onload=ok;s.onerror=bad;document.head.appendChild(s);});}",
-    "async function run(){let worker;let original,shadow;try{let src;if(input){src=new Image();src.src='data:image/jpeg;base64,'+input;await src.decode();}else src=sample();original=working(src);const passes=[{label:'Ảnh gốc · tự động (PSM 3)',image:original,psm:'3'},{label:'Tăng tương phản (PSM 6)',build:()=>contrast(original),psm:'6'},{label:'Khử bóng · một cột (PSM 4)',build:()=>shadowCorrect(original),psm:'4'},{label:'Nhị phân · chữ rải rác (PSM 11)',build:()=>{if(!shadow)shadow=shadowCorrect(original);return binary(shadow);},psm:'11'}];send({type:'progress',status:'loading'});await loadRuntime();let active=0,label='';worker=await Tesseract.createWorker('vie+eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',langPath:'https://tessdata.projectnaptha.com/4.0.0',cacheMethod:'none',logger:m=>send({type:'progress',status:m.status,progress:m.progress,pass:active,total:passes.length,label}),errorHandler:()=>send({type:'error'})});const results=[];for(let i=0;i<passes.length;i++){const p=passes[i];active=i+1;label=p.label;send({type:'progress',status:'recognizing text',progress:0,pass:active,total:passes.length,label});let image=p.image;if(!image){image=p.build();if(p.psm==='4')shadow=image;}await worker.setParameters({tessedit_pageseg_mode:p.psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});const r=await worker.recognize(image);results.push({id:'pass-'+active,label:p.label,confidence:Math.round(Number(r.data.confidence)||0),text:String(r.data.text||'').slice(0,20000)});if(image!==original&&image!==shadow){image.width=0;image.height=0;}}results.sort((a,b)=>b.confidence-a.confidence);send({type:'result',candidates:results,width:original.width,height:original.height});}catch(e){send({type:'error'});}finally{if(worker)await worker.terminate().catch(()=>{});if(original){original.width=0;original.height=0;}if(shadow){shadow.width=0;shadow.height=0;}}}run();",
+    "async function run(){let worker;let original,shadow;try{const src=new Image();src.src='data:image/jpeg;base64,'+input;await src.decode();original=working(src);const passes=[{image:original,psm:'3'},{build:()=>contrast(original),psm:'6'},{build:()=>shadowCorrect(original),psm:'4'},{build:()=>{if(!shadow)shadow=shadowCorrect(original);return binary(shadow);},psm:'11'}];send({type:'progress',status:'loading'});await loadRuntime();worker=await Tesseract.createWorker('vie+eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',langPath:'https://tessdata.projectnaptha.com/4.0.0',cacheMethod:'none',logger:m=>send({type:'progress',status:m.status}),errorHandler:()=>send({type:'error'})});const results=[];for(let i=0;i<passes.length;i++){const p=passes[i];send({type:'progress',status:'recognizing text'});let image=p.image;if(!image){image=p.build();if(p.psm==='4')shadow=image;}await worker.setParameters({tessedit_pageseg_mode:p.psm,preserve_interword_spaces:'1',user_defined_dpi:'300'});const r=await worker.recognize(image);results.push({confidence:Math.round(Number(r.data.confidence)||0),text:String(r.data.text||'').slice(0,20000)});if(image!==original&&image!==shadow){image.width=0;image.height=0;}}results.sort((a,b)=>b.confidence-a.confidence);send({type:'result',candidates:results});}catch(e){send({type:'error'});}finally{if(worker)await worker.terminate().catch(()=>{});if(original){original.width=0;original.height=0;}if(shadow){shadow.width=0;shadow.height=0;}}}run();",
   ].join("\n");
   return '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' https://cdn.jsdelivr.net blob:; worker-src blob:; connect-src https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; img-src data: blob:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
@@ -47,11 +48,11 @@ function probeHtml(image: string | null): string {
 
 function stageLabel(status: unknown) {
   switch (status) {
-    case "loading language traineddata": return "Đang tải dữ liệu tiếng Việt và tiếng Anh";
-    case "initializing api": return "Đang khởi tạo OCR";
+    case "loading language traineddata": return "Đang tải dữ liệu nhận diện";
+    case "initializing api":
     case "initializing tesseract": return "Đang khởi tạo bộ nhận diện";
-    case "recognizing text": return "Đang nhận diện văn bản";
-    default: return "Đang chuẩn bị bộ nhận diện";
+    case "recognizing text": return "Đang nhận diện nội dung đơn thuốc";
+    default: return "Đang chuẩn bị nhận diện";
   }
 }
 
@@ -70,39 +71,49 @@ export default function OcrProbe() {
   const [job, setJob] = useState<Job | null>(null);
   const [picking, setPicking] = useState(false);
   const pickLock = useRef(false);
+  const activeJob = useRef<Job | null>(null);
+  const saveLock = useRef(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const resultScroll = useRef(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [status, setStatus] = useState("");
-  const [progress, setProgress] = useState<number | null>(null);
+  const [ocrOutcome, setOcrOutcome] = useState<"idle" | "success" | "error">("idle");
   const [candidates, setCandidates] = useState<OcrCandidate[]>([]);
   const [selectedCandidateIndex, setSelectedCandidateIndex] = useState(0);
+  const [alternativeResultsOpen, setAlternativeResultsOpen] = useState(false);
   const [drafts, setDrafts] = useState<MedicationDraft[]>([]);
   const [sourceNameLines, setSourceNameLines] = useState<string[]>([]);
   const [nameConfirmed, setNameConfirmed] = useState<boolean[]>([]);
-  const [timePickerTarget, setTimePickerTarget] = useState<{ draftIndex: number; timeIndex: number } | null>(null);
-  const [pickerHour, setPickerHour] = useState<number | null>(null);
-  const [pickerMinute, setPickerMinute] = useState<number | null>(null);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const [elapsed, setElapsed] = useState<number | null>(null);
-  const [processedSize, setProcessedSize] = useState<{ width: number; height: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const source = useMemo(() => job ? { html: probeHtml(job.image), baseUrl: "https://localhost/" } : null, [job]);
   const selectedCandidate = candidates[selectedCandidateIndex] ?? candidates[0] ?? null;
   const canSave = drafts.length > 0 && drafts.every((draft, index) => medicationValidationError(draft) === null && nameConfirmed[index] === true);
+  const canStartOcr = Boolean(user && profile && seniorUid && selected && !previewFailed);
+  const ocrButtonDisabled = !canStartOcr || !!job || picking || saving;
 
   useEffect(() => {
     if (!job) return;
-    const timer = setTimeout(() => { setJob(null); setError("Quá thời gian nhận diện. Kiểm tra mạng hoặc thử ảnh nhỏ hơn."); }, MAX_OCR_MS);
+    const timer = setTimeout(() => {
+      if (activeJob.current !== job) return;
+      activeJob.current = null;
+      setJob(null); setStatus("Nhận diện chưa thành công"); setOcrOutcome("error");
+      setError("Quá thời gian nhận diện. Kiểm tra Internet hoặc chọn ảnh rõ nét, dung lượng nhỏ hơn rồi thử lại.");
+    }, MAX_OCR_MS);
     return () => clearTimeout(timer);
   }, [job]);
 
   function resetResult() {
-    setError(""); setCandidates([]); setSelectedCandidateIndex(0); setElapsed(null); setProgress(null); setProcessedSize(null);
-    setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setTimePickerTarget(null); setParseWarnings([]); setSaveError("");
+    resultScroll.current = false; setStatus(""); setOcrOutcome("idle");
+    setError(""); setCandidates([]); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false);
+    setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); setSaveError("");
   }
 
   async function pick(camera: boolean) {
-    if (job || pickLock.current) return;
+    if (activeJob.current || job || pickLock.current || saveLock.current || saving) return;
     pickLock.current = true; setPicking(true);
     try {
       if (camera) {
@@ -117,10 +128,11 @@ export default function OcrProbe() {
       const context = ImageManipulator.manipulate(asset.uri, { maxWidth: 2000, maxHeight: 2800 });
       const rendered = await context.renderAsync();
       const normalized = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.94, base64: true });
-      if (!normalized.base64 || normalized.base64.length > MAX_BASE64_CHARS || !/^[A-Za-z0-9+/=]+$/.test(normalized.base64)) {
-        resetResult(); setSelected(null); setError("Ảnh không hợp lệ hoặc quá lớn sau khi chuẩn hóa. Hãy thử ảnh khác."); return;
+      if (!normalized.base64 || normalized.base64.length > MAX_BASE64_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(normalized.base64) || normalized.base64.length % 4 !== 0 || !normalized.uri || !Number.isInteger(normalized.width) || !Number.isInteger(normalized.height) || normalized.width < 1 || normalized.height < 1 || normalized.width > 2800 || normalized.height > 2800) {
+        setError("Ảnh mới không hợp lệ hoặc quá lớn sau khi chuẩn hóa. Ảnh đang chọn trước đó vẫn được giữ; hãy thử ảnh khác."); return;
       }
       resetResult();
+      setPreviewFailed(false);
       setSelected({ uri: normalized.uri, base64: normalized.base64, width: normalized.width, height: normalized.height, source: camera ? "camera" : "library" });
     } catch {
       setError("Không thể xử lý ảnh. Hãy thử chụp lại hoặc chọn ảnh khác.");
@@ -130,12 +142,23 @@ export default function OcrProbe() {
   }
 
   function start() {
-    if (job || picking) return;
-    resetResult(); setStatus("Đang chuẩn bị ảnh và bộ nhận diện");
-    setJob({ image: selected?.base64 ?? null, width: selected?.width ?? 1500, height: selected?.height ?? 1000, source: selected?.source ?? "sample", started: Date.now() });
+    if (activeJob.current || job || pickLock.current || picking || saveLock.current || saving) return;
+    if (!user || !profile || !seniorUid || !selected || previewFailed) {
+      setError("Vui lòng chọn ảnh đơn thuốc hợp lệ trước khi nhận diện.");
+      return;
+    }
+    resetResult(); setStatus("Đang chuẩn bị ảnh đơn thuốc");
+    const next: Job = { image: selected.base64 };
+    activeJob.current = next;
+    setJob(next);
   }
 
-  function fail() { setJob(null); setError("Không thể nhận diện ảnh. Hãy kiểm tra kết nối mạng và thử lại."); }
+  function fail(expected: Job) {
+    if (activeJob.current !== expected) return;
+    activeJob.current = null;
+    setJob(null); setStatus("Nhận diện chưa thành công"); setOcrOutcome("error");
+    setError("Không thể hoàn tất nhận diện. Kiểm tra Internet, chụp ảnh rõ nét hơn hoặc chọn ảnh khác rồi thử lại.");
+  }
 
   function analyzeSelectedText() {
     if (!selectedCandidate?.text.trim()) {
@@ -177,20 +200,6 @@ export default function OcrProbe() {
       : draft));
   }
 
-  function openTimePicker(index: number, timeIndex: number, currentTime: string) {
-    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(currentTime);
-    setPickerHour(match ? Number(match[1]) : null);
-    setPickerMinute(match ? Number(match[2]) : null);
-    setTimePickerTarget({ draftIndex: index, timeIndex });
-  }
-
-  function confirmTimeSelection() {
-    if (!timePickerTarget || pickerHour === null || pickerMinute === null) return;
-    updateTime(timePickerTarget.draftIndex, timePickerTarget.timeIndex,
-      String(pickerHour).padStart(2, "0") + ":" + String(pickerMinute).padStart(2, "0"));
-    setTimePickerTarget(null);
-  }
-
   function addManualDraft() {
     if (drafts.length >= 10) return;
     setDrafts(current => [...current, emptyDraft()]);
@@ -199,10 +208,11 @@ export default function OcrProbe() {
   }
 
   async function saveReviewedDrafts() {
-    if (saving || !canSave || !user || !profile || !seniorUid) {
+    if (saving || saveLock.current || pickLock.current || activeJob.current || !canSave || !user || !profile || !seniorUid || !selected || previewFailed) {
       Alert.alert("Chưa thể lưu", "Hãy kiểm tra tên thuốc với ảnh gốc, xác nhận từng tên, rồi hoàn thiện liều lượng, đơn vị, số lần/ngày và giờ uống.");
       return;
     }
+    saveLock.current = true;
     setSaving(true); setSaveError("");
     try {
       const normalized = drafts.map(normalizeMedicationDraft);
@@ -215,14 +225,13 @@ export default function OcrProbe() {
       if (family) await createMedicationRequestsFromPrescription(user, profile, seniorUid, normalized, image);
       else if (profile.role === "senior") await createMedicationsFromPrescription(user, profile, seniorUid, normalized, image);
       else throw new Error("wrong-role");
-      const photoMessage = selected
-        ? " Ảnh gốc đã được lưu riêng tư trong hồ sơ người cao tuổi; người chăm sóc đang kết nối có thể xem."
-        : " Đây là ảnh mẫu thử nghiệm nên không có ảnh gốc để lưu.";
+      const photoMessage = " Ảnh đơn thuốc gốc đã được lưu riêng tư trong hồ sơ người cao tuổi để chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại.";
       const message = family
         ? "Đã gửi " + normalized.length + " đề xuất thuốc. Người cao tuổi phải duyệt trước khi thuốc được thêm chính thức." + photoMessage
         : "Đã thêm " + normalized.length + " loại thuốc vào danh sách quản lý thuốc." + photoMessage;
       Alert.alert("Nhập thuốc từ đơn thuốc", message, [{ text: "Đóng", onPress: () => router.back() }]);
     } catch (cause) {
+      saveLock.current = false;
       setSaveError(medicationErrorMessage(cause));
     } finally {
       setSaving(false);
@@ -231,79 +240,129 @@ export default function OcrProbe() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.back()}><Text style={styles.secondaryText}>‹ Quay lại</Text></Pressable>
-        <Text style={styles.title}>Nhập thuốc từ ảnh đơn thuốc</Text>
-        <Text style={styles.warning}>Bản thử nghiệm tải bộ OCR từ Internet. Chỉ dùng ảnh giả lập hoặc đã ẩn danh hoàn toàn. Khi xác nhận thuốc, ảnh thật sẽ được lưu riêng tư vào hồ sơ người cao tuổi; ảnh mẫu không được lưu. Mọi thông tin phải được kiểm tra thủ công trước khi xác nhận.</Text>
-        {!user || !profile || !seniorUid
-          ? <Text style={styles.warning}>Không xác định được hồ sơ người cao tuổi. Hãy quay lại Quản lý thuốc và mở chức năng này từ hồ sơ cần nhập.</Text>
-          : <Text style={styles.muted}>{family ? "Kết quả sẽ được gửi thành đề xuất để người cao tuổi duyệt." : "Bạn đang nhập thuốc vào hồ sơ của chính mình."}</Text>}
-        {selected ? <Image source={{ uri: selected.uri }} style={styles.preview} resizeMode="contain" />
-          : <View style={styles.empty}><Text style={styles.body}>Chụp ảnh hoặc chọn ảnh đơn thuốc để nhận diện nhiều loại thuốc.</Text></View>}
-        <View style={styles.row}>
-          <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={styles.secondary} onPress={() => void pick(true)}><Text style={styles.secondaryText}>{picking ? "Đang chuẩn hóa ảnh..." : "Chụp ảnh"}</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={styles.secondary} onPress={() => void pick(false)}><Text style={styles.secondaryText}>Chọn ảnh</Text></Pressable>
+      <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" disabled={saving} style={styles.backButton} onPress={() => router.back()}>
+            <ChevronLeft size={23} color={colors.primaryDark} />
+            <Text style={styles.backText}>Quay lại</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={styles.title}>Nhận diện đơn thuốc</Text>
         </View>
-        {selected && !job && <View style={styles.meta}>
-          <Text style={styles.body}>Nguồn: {selected.source === "camera" ? "Camera iPhone" : "Thư viện ảnh"}</Text>
-          <Text style={styles.muted}>Ảnh đã chuẩn hóa: {selected.width} × {selected.height} px</Text>
-          <Pressable style={styles.secondary} disabled={saving} onPress={() => { setSelected(null); resetResult(); }}><Text style={styles.secondaryText}>Chọn ảnh khác</Text></Pressable>
-        </View>}
-        {!job && <Pressable accessibilityRole="button" disabled={picking || saving} style={styles.primary} onPress={start}><Text style={styles.primaryText}>Bắt đầu nhận diện (4 lượt)</Text></Pressable>}
+
+        <View style={styles.noticeCard}>
+          <View style={styles.iconRow}><Info size={22} color="#854D0E" /><Text style={styles.cardTitle}>Lưu ý khi sử dụng</Text></View>
+          <Text style={styles.noticeText}>Kết quả nhận diện có thể chưa chính xác. Vui lòng đối chiếu tên thuốc, hàm lượng, liều dùng và giờ uống với đơn thuốc gốc trước khi xác nhận.</Text>
+          <Pressable accessibilityRole="button" accessibilityState={{expanded:privacyOpen}} style={styles.privacyButton} onPress={() => setPrivacyOpen(v => !v)}>
+            <ShieldCheck size={20} color={colors.primaryDark} /><Text style={styles.linkText}>Quyền riêng tư và lưu ảnh</Text>
+            {privacyOpen ? <ChevronDown size={20} color={colors.primaryDark}/> : <ChevronRight size={20} color={colors.primaryDark}/>}
+          </Pressable>
+          {privacyOpen && <View style={styles.field}>
+            <Text style={styles.body}>Ứng dụng tải bộ nhận diện và dữ liệu ngôn ngữ từ Internet. Ảnh được nhận diện trên thiết bị; ứng dụng không gửi ảnh đến dịch vụ OCR bên ngoài.</Text>
+            <Text style={styles.body}>Khi bạn xác nhận lưu thuốc hoặc gửi đề xuất, ảnh gốc được lưu riêng tư trong hồ sơ trên Firebase Firestore. Chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại ảnh. Ảnh từ các phiên bản cũ có thể được đọc từ Firebase Storage.</Text>
+          </View>}
+        </View>
+
+        {!user || !profile || !seniorUid
+          ? <Text style={styles.warning}>Không xác định được hồ sơ nhận thuốc. Hãy quay lại Quản lý thuốc.</Text>
+          : <View style={styles.profileCard}>
+              <View style={styles.iconRow}><UserRound size={21} color={colors.primaryDark}/><Text style={styles.cardTitle}>{family ? "Hồ sơ người cao tuổi" : "Hồ sơ của bạn"}</Text></View>
+              <Text style={styles.body}>{family ? "Đơn thuốc sẽ được gửi vào hồ sơ người cao tuổi đang chọn để duyệt." : "Bạn đang nhập thuốc vào hồ sơ của chính mình."}</Text>
+            </View>}
+
+        <View style={styles.imageCard}>
+          <View style={styles.iconRow}><FileImage size={23} color={colors.primary}/><Text style={styles.cardTitle}>Chọn ảnh đơn thuốc</Text></View>
+          <Text style={styles.muted}>Chọn ảnh rõ nét, đủ sáng và thấy đầy đủ thông tin trên đơn thuốc.</Text>
+          {selected && !previewFailed ? <>
+            <Image key={selected.uri} accessibilityLabel="Ảnh đơn thuốc đã chọn" source={{uri:selected.uri}} style={styles.preview} resizeMode="contain" onError={() => {setPreviewFailed(true);setError("Không mở được ảnh xem trước. Hãy chụp lại hoặc chọn ảnh khác.");}} />
+            <Text style={styles.muted}>{selected.source === "camera" ? "Ảnh chụp bằng camera" : "Ảnh từ thư viện"} · {selected.width} × {selected.height} px</Text>
+          </> : <View style={styles.emptyImage}>
+            <FileImage size={34} color={colors.muted}/>
+            <Text style={styles.body}>{previewFailed ? "Không mở được ảnh" : "Chưa chọn ảnh đơn thuốc"}</Text>
+            <Text style={styles.muted}>Ảnh xem trước sẽ xuất hiện tại đây.</Text>
+          </View>}
+          <View style={styles.pickActions}>
+            <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(true)}>
+              <Camera size={22} color={colors.white}/><Text style={styles.pickText}>{selected?.source === "camera" ? "Chụp lại" : "Chụp ảnh"}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(false)}>
+              <ImagePlus size={22} color={colors.white}/><Text style={styles.pickText}>{selected ? "Đổi ảnh" : "Chọn ảnh"}</Text>
+            </Pressable>
+          </View>
+          {picking && <View style={styles.iconRow}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang chuẩn bị ảnh...</Text></View>}
+          {selected && <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.removeImage,(!!job || picking || saving)&&styles.disabled]} onPress={() => { if(activeJob.current || pickLock.current || saveLock.current)return; setSelected(null);setPreviewFailed(false);resetResult(); }}>
+            <Trash2 size={19} color="#B42318"/><Text style={styles.removeText}>Xóa ảnh đã chọn</Text>
+          </Pressable>}
+        </View>
+
+        <Pressable accessibilityRole="button" accessibilityState={{disabled:ocrButtonDisabled,busy:!!job || picking || saving}} disabled={ocrButtonDisabled} style={[styles.primary,styles.iconPrimary,!canStartOcr && styles.primaryDisabled]} onPress={() => start()}>
+          {job ? <ActivityIndicator color={colors.white}/> : <ScanSearch size={23} color={canStartOcr ? colors.white : colors.primaryDark}/>}
+          <Text style={[styles.primaryText,!canStartOcr && styles.primaryDisabledText]}>
+            {job ? "Đang nhận diện..." : ocrOutcome === "success" ? "Nhận diện lại đơn thuốc" : ocrOutcome === "error" ? "Thử lại nhận diện" : "Nhận diện đơn thuốc"}
+          </Text>
+        </Pressable>
+        <Text style={styles.ocrHint}>Bạn có thể kiểm tra và chỉnh sửa thông tin trước khi lưu.</Text>
         {job && source && <>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.body}>{status}{progress !== null ? " · " + progress + "%" : ""}</Text>
-          <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => { setJob(null); setStatus(""); setProgress(null); }}><Text style={styles.secondaryText}>Hủy nhận diện</Text></Pressable>
+          <View style={styles.imageCard}>
+            <View style={styles.iconRow}><ActivityIndicator color={colors.primary}/><Text style={styles.cardTitle}>Đang xử lý ảnh</Text></View>
+            <Text style={styles.body}>{status}</Text>
+            <Text style={styles.muted}>Giữ ứng dụng mở trong khi nhận diện.</Text>
+            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => { activeJob.current=null;setJob(null);setStatus(""); }}><Text style={styles.secondaryText}>Hủy nhận diện</Text></Pressable>
+          </View>
           <WebView
             style={styles.web} source={source} originWhitelist={["*"]}
             onShouldStartLoadWithRequest={request => request.url === "about:blank" || request.url === "https://localhost/" || request.url === "https://localhost"}
             javaScriptEnabled domStorageEnabled={false} sharedCookiesEnabled={false} thirdPartyCookiesEnabled={false} incognito
-            onError={fail} onContentProcessDidTerminate={fail}
+            onError={() => fail(job)} onContentProcessDidTerminate={() => fail(job)}
             onMessage={event => {
+              if (activeJob.current !== job) return;
               try {
                 const message = JSON.parse(event.nativeEvent.data);
                 if (message.type === "progress") {
-                  setStatus(message.status === "recognizing text" && message.pass
-                    ? "Lượt " + message.pass + "/" + message.total + ": " + String(message.label || "đang nhận diện")
-                    : stageLabel(message.status));
-                  setProgress(message.status === "recognizing text" && typeof message.progress === "number" && Number.isFinite(message.progress)
-                    ? Math.round(Math.max(0, Math.min(1, message.progress)) * 100) : null);
+                  setStatus(stageLabel(message.status));
                 } else if (message.type === "result" && Array.isArray(message.candidates)) {
-                  const next = message.candidates.filter((candidate: unknown): candidate is OcrCandidate => {
+                  const next: OcrCandidate[] = message.candidates.filter((candidate: unknown): candidate is OcrCandidate => {
                     if (!candidate || typeof candidate !== "object") return false;
                     const value = candidate as OcrCandidate;
-                    return typeof value.id === "string" && typeof value.label === "string" && typeof value.text === "string" && typeof value.confidence === "number";
+                    return typeof value.text === "string" && typeof value.confidence === "number";
                   }).slice(0, 4);
-                  setElapsed((Date.now() - job.started) / 1000);
-                  setProcessedSize({ width: Number(message.width) || job.width, height: Number(message.height) || job.height });
-                  setCandidates(next); setSelectedCandidateIndex(0); setDrafts([]); setParseWarnings([]); setJob(null);
-                } else if (message.type === "error") fail();
-              } catch { fail(); }
+                  activeJob.current = null;
+                  if (!next.length || next.every((candidate: OcrCandidate) => !candidate.text.trim())) {
+                    setJob(null); setStatus("Chưa đọc được nội dung"); setOcrOutcome("error");
+                    setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại."); return;
+                  }
+                  resultScroll.current = true;
+                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setParseWarnings([]);
+                  setStatus("Đã nhận diện xong"); setOcrOutcome("success"); setJob(null);
+                } else if (message.type === "error") fail(job);
+              } catch { fail(job); }
             }}
           />
         </>}
-        {!!error && <Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
-        {candidates.length > 0 && <View style={styles.empty}>
-          <Text style={styles.heading}>Các kết quả OCR để đối chiếu</Text>
-          <Text style={styles.muted}>Độ tin cậy là chỉ số kỹ thuật của Tesseract, không phải xác suất thuốc được nhận diện đúng.</Text>
-          <View style={styles.candidateList}>
-            {candidates.map((candidate, index) => <Pressable key={candidate.id} accessibilityRole="button"
-              style={[styles.candidateButton, selectedCandidateIndex === index && styles.candidateButtonActive]}
-              onPress={() => { setSelectedCandidateIndex(index); setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); }}>
-              <Text style={styles.candidateText}>Kết quả {index + 1}</Text><Text style={styles.muted}>{candidate.confidence}%</Text>
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        {candidates.length > 0 && selectedCandidate && <View style={styles.empty} onLayout={event => {if(resultScroll.current){resultScroll.current=false;scroll.current?.scrollTo({y:event.nativeEvent.layout.y,animated:true});}}}>
+          <Text accessibilityRole="header" style={styles.heading}>Kiểm tra nội dung đơn thuốc</Text>
+          {ocrOutcome === "success" && <View style={styles.successNotice}>
+            <Check size={18} color={colors.primaryDark}/>
+            <Text style={styles.successText}>{status}. Chưa lưu thuốc; hãy kiểm tra nội dung trước khi tiếp tục.</Text>
+          </View>}
+          <Text style={styles.muted}>Vui lòng đối chiếu nội dung nhận diện với ảnh gốc. Nếu thông tin chưa rõ, hãy kiểm tra lại trên đơn thuốc hoặc bao bì.</Text>
+          <Text style={styles.fieldLabel}>Nội dung đọc được từ ảnh</Text>
+          <Text selectable style={styles.body}>{selectedCandidate.text.trim() || "Chưa đọc được nội dung từ ảnh."}</Text>
+          {candidates.length > 1 && <View style={styles.alternativeResults}>
+            <Pressable accessibilityRole="button" accessibilityState={{expanded:alternativeResultsOpen}} style={styles.alternativeToggle} onPress={() => setAlternativeResultsOpen(value => !value)}>
+              <Text style={styles.alternativeToggleText}>{alternativeResultsOpen ? "Ẩn các cách đọc khác" : "Nội dung chưa đúng? Xem cách đọc khác"}</Text>
+              {alternativeResultsOpen ? <ChevronDown size={19} color={colors.primaryDark}/> : <ChevronRight size={19} color={colors.primaryDark}/>}
+            </Pressable>
+            {alternativeResultsOpen && candidates.map((candidate,index) => index !== selectedCandidateIndex && <Pressable key={index} accessibilityRole="button" style={styles.alternativeOption} onPress={() => {setSelectedCandidateIndex(index);setAlternativeResultsOpen(false);setDrafts([]);setSourceNameLines([]);setNameConfirmed([]);setParseWarnings([]);}}>
+              <Text style={styles.alternativeTitle}>Cách đọc khác {index + 1}</Text>
+              <Text style={styles.muted} numberOfLines={3}>{candidate.text.trim() || "Chưa đọc được nội dung."}</Text>
             </Pressable>)}
-          </View>
-          {selectedCandidate && <>
-            <Text style={styles.heading}>{selectedCandidate.label}</Text>
-            <Text style={styles.body}>Thời gian: {elapsed?.toFixed(1)} giây</Text>
-            <Text style={styles.muted}>Ảnh OCR: {processedSize?.width} × {processedSize?.height} px</Text>
-            <Text selectable style={styles.body}>{selectedCandidate.text.trim() || "Không nhận diện được chữ."}</Text>
-            <Pressable accessibilityRole="button" style={styles.primary} onPress={analyzeSelectedText}><Text style={styles.primaryText}>Phân tích thành danh sách thuốc</Text></Pressable>
-          </>}
+          </View>}
+          <Pressable accessibilityRole="button" disabled={saving || !selectedCandidate.text.trim()} style={[styles.primary,(saving || !selectedCandidate.text.trim())&&styles.disabled]} onPress={analyzeSelectedText}><Text style={styles.primaryText}>Tiếp tục kiểm tra thông tin thuốc</Text></Pressable>
         </View>}
         {drafts.length > 0 && <View style={styles.empty}>
           <Text style={styles.heading}>Kiểm tra {drafts.length} mục thuốc</Text>
-          <Text style={styles.warning}>OCR chỉ đọc văn bản, không xác minh được tên thuốc. Hãy đối chiếu từng tên với ảnh đơn thuốc hoặc bao bì. Nếu không đọc chắc chắn, không xác nhận và không lưu. Trường chưa nhận diện được phải tự chọn hoặc nhập; ứng dụng không tự đoán liều hay giờ.</Text>
+          <Text style={styles.warning}>Kết quả nhận diện chỉ là gợi ý, không xác minh được tên thuốc. Hãy đối chiếu từng tên với ảnh đơn thuốc hoặc bao bì. Nếu chưa chắc chắn, vui lòng sửa lại hoặc không lưu mục thuốc đó. Thông tin chưa đọc được cần được kiểm tra và bổ sung; ứng dụng không tự suy đoán liều dùng hay giờ uống.</Text>
           {parseWarnings.map((warning, index) => <Text key={index} style={styles.warning}>{warning}</Text>)}
           {drafts.map((draft, index) => {
             const validation = medicationValidationError(draft);
@@ -314,24 +373,24 @@ export default function OcrProbe() {
               </View>
               <Text style={styles.fieldLabel}>Tên thuốc *</Text>
               <Text style={styles.muted}>{sourceNameLines[index] ? "Dòng OCR gốc: " + sourceNameLines[index] : "Tên thuốc nhập thủ công. Hãy kiểm tra chính tả trước khi xác nhận."}</Text>
-              <TextInput value={draft.name} onChangeText={value => updateDraft(index, { name: value })} style={styles.input} placeholder="Nhập đúng tên trên bao bì/đơn thuốc" />
+              <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.name} onChangeText={value => updateDraft(index, { name: value })} style={styles.input} placeholder="Nhập đúng tên trên bao bì/đơn thuốc" />
               <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: nameConfirmed[index] === true }} disabled={saving || !draft.name.trim()} style={[styles.nameConfirmButton, nameConfirmed[index] && styles.nameConfirmButtonActive]} onPress={() => setNameConfirmed(current => current.map((confirmed, itemIndex) => itemIndex === index ? !confirmed : confirmed))}>
                 <View style={[styles.checkboxBox, nameConfirmed[index] && styles.checkboxBoxActive]}>
-                  <Text style={styles.checkboxMark}>{nameConfirmed[index] ? "✓" : ""}</Text>
+                  {nameConfirmed[index] && <Check size={16} color={colors.white}/>}
                 </View>
                 <Text style={styles.nameConfirmText}>Tôi đã đối chiếu tên thuốc với ảnh gốc và xác nhận chính xác.</Text>
               </Pressable>
               {!nameConfirmed[index] && <Text style={styles.warning}>Tên thuốc chưa được xác nhận. Nếu OCR đọc sai, hãy sửa tên trước khi tích xác nhận.</Text>}
               <Text style={styles.fieldLabel}>Hàm lượng</Text>
-              <TextInput value={draft.strengthText} onChangeText={value => updateDraft(index, { strengthText: value })} style={styles.input} placeholder="Ví dụ: 500 mg" />
+              <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.strengthText} onChangeText={value => updateDraft(index, { strengthText: value })} style={styles.input} placeholder="Ví dụ: 500 mg" />
               <View style={styles.row}>
                 <View style={styles.half}>
-                  <Text style={styles.fieldLabel}>Liều lượng *</Text>
-                  <TextInput value={draft.dosage} onChangeText={value => updateDraft(index, { dosage: value })} style={styles.input} placeholder="Ví dụ: 1" />
+                  <Text style={styles.fieldLabel}>Liều mỗi lần *</Text>
+                  <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.dosage} onChangeText={value => updateDraft(index, { dosage: value })} style={styles.input} placeholder="Ví dụ: 1" />
                 </View>
                 <View style={styles.half}>
                   <Text style={styles.fieldLabel}>Đơn vị *</Text>
-                  <TextInput value={draft.dosageUnit} onChangeText={value => updateDraft(index, { dosageUnit: value })} style={styles.input} placeholder="viên, ml, gói..." />
+                  <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.dosageUnit} onChangeText={value => updateDraft(index, { dosageUnit: value })} style={styles.input} placeholder="viên, ml, gói..." />
                 </View>
               </View>
               <Text style={styles.fieldLabel}>Dạng thuốc</Text>
@@ -346,68 +405,48 @@ export default function OcrProbe() {
                   <Text style={[styles.choiceText, draft.frequency === count && styles.choiceTextActive]}>{count} lần</Text>
                 </Pressable>)}
               </View>
-              {draft.intakeTimes.map((time, timeIndex) => <View key={timeIndex} style={styles.field}>
-                <Text style={styles.fieldLabel}>Giờ uống lần {timeIndex + 1} *</Text>
-                <Pressable accessibilityRole="button" disabled={saving} onPress={() => openTimePicker(index, timeIndex, time)} style={[styles.input, styles.timeButton]}>
-                  <Text style={[styles.timeButtonText, !time && styles.timePlaceholder]}>{time || "Chạm để chọn giờ uống"}</Text>
-                  <Text style={styles.timeButtonAction}>Chọn giờ</Text>
-                </Pressable>
-              </View>)}
+              {draft.intakeTimes.map((time, timeIndex) => (
+                <MedicationTimePicker
+                  key={timeIndex}
+                  label={"Giờ uống lần " + (timeIndex + 1) + " *"}
+                  value={time}
+                  disabled={saving}
+                  onChange={value => updateTime(index, timeIndex, value)}
+                />
+              ))}
               <Text style={styles.fieldLabel}>Hướng dẫn sử dụng</Text>
-              <TextInput value={draft.directionsText} onChangeText={value => updateDraft(index, { directionsText: value })} style={[styles.input, styles.multiline]} multiline placeholder="Ví dụ: sau ăn" />
+              <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.directionsText} onChangeText={value => updateDraft(index, { directionsText: value })} style={[styles.input, styles.multiline]} multiline placeholder="Ví dụ: sau ăn" />
               {!!validation && <Text style={styles.error}>{validation}</Text>}
             </View>;
           })}
-          <Pressable accessibilityRole="button" disabled={saving || drafts.length >= 10} style={styles.secondary} onPress={addManualDraft}><Text style={styles.secondaryText}>＋ Thêm thuốc thủ công</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={saving || drafts.length >= 10} style={styles.secondary} onPress={addManualDraft}><View style={styles.iconRow}><Plus size={19} color={colors.primary}/><Text style={styles.secondaryText}>Thêm thuốc thủ công</Text></View></Pressable>
           {!!saveError && <Text accessibilityRole="alert" style={styles.error}>{saveError}</Text>}
           <Text style={styles.muted}>{family
             ? "Khi gửi, mỗi thuốc sẽ thành một đề xuất riêng. Người cao tuổi phải duyệt trước khi thuốc được thêm chính thức."
             : "Khi lưu, tất cả mục thuốc hợp lệ sẽ được thêm cùng một giao dịch. Bạn cần kiểm tra từng trường trước khi xác nhận."}</Text>
-          <Pressable accessibilityRole="button" disabled={saving || !canSave || !user || !profile || !seniorUid} style={[styles.primary, (saving || !canSave) && styles.disabled]} onPress={() => void saveReviewedDrafts()}>
+          <Pressable accessibilityRole="button" disabled={saving || picking || !canSave || !user || !profile || !seniorUid || !selected || previewFailed} style={[styles.primary, (saving || picking || !canSave || !selected || previewFailed || !user || !profile || !seniorUid) && styles.disabled]} onPress={() => void saveReviewedDrafts()}>
             {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>{family ? "Gửi đề xuất thuốc" : "Xác nhận và thêm thuốc"}</Text>}
           </Pressable>
           {!canSave && <Text style={styles.muted}>Chưa thể lưu: hãy hoàn thiện thông tin, chọn giờ uống và xác nhận đã đối chiếu tên của từng thuốc với ảnh gốc.</Text>}
         </View>}
       </ScrollView>
-      <Modal visible={timePickerTarget !== null} transparent animationType="slide" onRequestClose={() => setTimePickerTarget(null)}>
-        <View style={styles.timePickerOverlay}>
-          <View style={styles.timePickerCard}>
-            <Text style={styles.heading}>Chọn giờ uống</Text>
-            <Text style={styles.muted}>Chạm chọn một số ở cột giờ và một số ở cột phút.</Text>
-            <View style={styles.timePickerColumns}>
-              <View style={styles.timePickerColumn}>
-                <Text style={styles.fieldLabel}>Giờ</Text>
-                <ScrollView style={styles.timePickerScroll} contentContainerStyle={styles.timePickerOptions}>
-                  {Array.from({ length: 24 }, (_, hour) => <Pressable key={hour} accessibilityRole="button" accessibilityState={{ selected: pickerHour === hour }} onPress={() => setPickerHour(hour)} style={[styles.timePickerOption, pickerHour === hour && styles.timePickerOptionActive]}>
-                    <Text style={[styles.timePickerOptionText, pickerHour === hour && styles.timePickerOptionTextActive]}>{String(hour).padStart(2, "0")}</Text>
-                  </Pressable>)}
-                </ScrollView>
-              </View>
-              <View style={styles.timePickerColumn}>
-                <Text style={styles.fieldLabel}>Phút</Text>
-                <ScrollView style={styles.timePickerScroll} contentContainerStyle={styles.timePickerOptions}>
-                  {Array.from({ length: 60 }, (_, minute) => <Pressable key={minute} accessibilityRole="button" accessibilityState={{ selected: pickerMinute === minute }} onPress={() => setPickerMinute(minute)} style={[styles.timePickerOption, pickerMinute === minute && styles.timePickerOptionActive]}>
-                    <Text style={[styles.timePickerOptionText, pickerMinute === minute && styles.timePickerOptionTextActive]}>{String(minute).padStart(2, "0")}</Text>
-                  </Pressable>)}
-                </ScrollView>
-              </View>
-            </View>
-            <Text style={styles.timePickerPreview}>Giờ đã chọn: {pickerHour === null || pickerMinute === null ? "Chưa chọn đủ" : String(pickerHour).padStart(2, "0") + ":" + String(pickerMinute).padStart(2, "0")}</Text>
-            <View style={styles.row}>
-              <Pressable accessibilityRole="button" style={[styles.secondary, styles.timePickerAction]} onPress={() => setTimePickerTarget(null)}><Text style={styles.secondaryText}>Hủy</Text></Pressable>
-              <Pressable accessibilityRole="button" disabled={pickerHour === null || pickerMinute === null} style={[styles.primary, styles.timePickerAction, (pickerHour === null || pickerMinute === null) && styles.disabled]} onPress={confirmTimeSelection}><Text style={styles.primaryText}>Xác nhận giờ</Text></Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 12, paddingBottom: 28 },
-  title: { fontSize: 24, fontWeight: "800", color: colors.text },
+  content: { width:"100%",maxWidth:620,alignSelf:"center",padding:18,gap:14,paddingBottom:32 },
+  header:{gap:6},backButton:{minHeight:48,alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:3},backText:{fontSize:16,fontWeight:"700",color:colors.primaryDark},
+  title: { fontSize: 27, fontWeight: "800", color: colors.text },
+  noticeCard:{backgroundColor:"#FFF8E7",borderWidth:1,borderColor:"#F2D58B",borderRadius:15,padding:14,gap:10},
+  noticeText:{color:"#80520F",fontSize:15,lineHeight:22},iconRow:{flexDirection:"row",alignItems:"center",gap:8},cardTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:"800",color:colors.text},
+  privacyButton:{minHeight:48,flexDirection:"row",alignItems:"center",gap:8},linkText:{flex:1,minWidth:0,fontSize:15,fontWeight:"700",color:colors.primaryDark},
+  profileCard:{backgroundColor:colors.soft,borderRadius:14,padding:10,gap:4},
+  imageCard:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:15,padding:14,gap:12},
+  emptyImage:{minHeight:108,borderWidth:1,borderStyle:"dashed",borderColor:colors.border,borderRadius:12,backgroundColor:colors.background,padding:12,alignItems:"center",justifyContent:"center",gap:6},
+  pickActions:{flexDirection:"row",flexWrap:"wrap",gap:10},pickButton:{flexGrow:1,flexBasis:120,minHeight:54,backgroundColor:colors.primaryDark,borderRadius:12,padding:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},pickText:{flexShrink:1,color:colors.white,fontSize:16,fontWeight:"700",textAlign:"center"},
+  removeImage:{minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},iconPrimary:{flexDirection:"row",gap:8},ocrHint:{fontSize:14,color:colors.muted,textAlign:"center"},
   heading: { fontSize: 18, fontWeight: "700", color: colors.text },
   body: { fontSize: 16, lineHeight: 24, color: colors.text },
   muted: { fontSize: 14, lineHeight: 20, color: colors.muted },
@@ -420,47 +459,35 @@ const styles = StyleSheet.create({
   meta: { gap: 8 },
   secondary: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, minHeight: 46, justifyContent: "center", alignItems: "center" },
   secondaryText: { fontSize: 15, color: colors.primary, fontWeight: "700" },
-  primary: { backgroundColor: colors.primary, borderRadius: 12, minHeight: 50, alignItems: "center", justifyContent: "center", padding: 12 },
-  primaryText: { color: "white", fontSize: 16, fontWeight: "700", textAlign: "center" },
-  preview: { width: "100%", height: 240, backgroundColor: "white", borderRadius: 10 },
+  primary: { backgroundColor: colors.primaryDark, borderRadius: 12, minHeight: 54, alignItems: "center", justifyContent: "center", padding: 12 },
+  primaryDisabled: { backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.border },
+  primaryText: { flexShrink:1, color: "white", fontSize: 16, fontWeight: "700", textAlign: "center" },
+  primaryDisabledText: { color: colors.primaryDark },
+  preview: { width: "100%", height: 320, backgroundColor: colors.background, borderRadius: 12 },
   empty: { backgroundColor: "white", borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, gap: 10 },
-  candidateList: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  candidateButton: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, minHeight: 46, paddingHorizontal: 12, justifyContent: "center", gap: 2 },
-  candidateButtonActive: { borderColor: colors.primary, backgroundColor: "#E6F4F1" },
-  candidateText: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  successNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 10, backgroundColor: colors.soft },
+  successText: { flex: 1, color: colors.primaryDark, fontSize: 14, lineHeight: 20, fontWeight: "700" },
+  alternativeResults: { gap: 8, paddingTop: 4 },
+  alternativeToggle: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.soft },
+  alternativeToggleText: { flex: 1, color: colors.primaryDark, fontSize: 14, fontWeight: "700" },
+  alternativeOption: { minHeight: 56, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10, gap: 4 },
+  alternativeTitle: { color: colors.text, fontSize: 14, fontWeight: "700" },
   medicationDraftCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, gap: 9 },
   nameConfirmButton: { flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
   nameConfirmButtonActive: { borderColor: colors.primary, backgroundColor: colors.soft },
   checkboxBox: { width: 22, height: 22, borderWidth: 1.5, borderColor: colors.muted, borderRadius: 5, alignItems: "center", justifyContent: "center" },
   checkboxBoxActive: { borderColor: colors.primary, backgroundColor: colors.primary },
   checkboxMark: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  nameConfirmText: { flex: 1, color: colors.text, fontSize: 13, lineHeight: 19, fontWeight: "600" },
-  timeButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  timeButtonText: { color: colors.text, fontSize: 15, fontWeight: "700" },
-  timePlaceholder: { color: colors.muted, fontWeight: "400" },
-  timeButtonAction: { color: colors.primary, fontSize: 13, fontWeight: "700" },
-  timePickerOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 16 },
-  timePickerCard: { width: "100%", maxWidth: 420, maxHeight: "85%", backgroundColor: colors.surface, borderRadius: 18, padding: 16, gap: 12 },
-  timePickerColumns: { flexDirection: "row", gap: 12 },
-  timePickerColumn: { flex: 1, gap: 6 },
-  timePickerScroll: { height: 220, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
-  timePickerOptions: { padding: 6, gap: 4 },
-  timePickerOption: { minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 7 },
-  timePickerOptionActive: { backgroundColor: colors.primary },
-  timePickerOptionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  timePickerOptionTextActive: { color: "#FFFFFF" },
-  timePickerPreview: { textAlign: "center", color: colors.text, fontSize: 17, fontWeight: "800" },
-  timePickerAction: { flex: 1 },
-
+  nameConfirmText: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: "600" },
   draftHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   removeText: { color: "#B42318", fontSize: 14, fontWeight: "700" },
-  input: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.surface, paddingHorizontal: 11, paddingVertical: 9, color: colors.text, fontSize: 15 },
+  input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.surface, paddingHorizontal: 11, paddingVertical: 9, color: colors.text, fontSize: 15 },
   multiline: { minHeight: 76, textAlignVertical: "top" },
   formChoices: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  choice: { borderWidth: 1, borderColor: colors.border, borderRadius: 99, paddingVertical: 7, paddingHorizontal: 10 },
+  choice: { minHeight:46,justifyContent:"center",borderWidth: 1, borderColor: colors.border, borderRadius: 99, paddingVertical: 7, paddingHorizontal: 10 },
   choiceActive: { borderColor: colors.primary, backgroundColor: colors.soft },
-  choiceText: { color: colors.muted, fontSize: 12, fontWeight: "600" },
+  choiceText: { color: colors.muted, fontSize: 15, fontWeight: "600" },
   choiceTextActive: { color: colors.primaryDark },
   disabled: { opacity: 0.45 },
-  web: { height: 260, backgroundColor: "white", flex: 0 },
+  web: { height: 1, opacity: 0, flex: 0 },
 });

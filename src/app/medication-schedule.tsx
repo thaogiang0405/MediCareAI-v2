@@ -7,7 +7,9 @@ import type {User} from "firebase/auth";
 import {useAuth} from "@/features/auth/AuthProvider";
 import type {Profile} from "@/features/profile/profile";
 import {watchConnections,type ConnectionRecord} from "@/features/connection/connection";
+import {parseRequestedUid,selectRequestedConnection} from "@/features/connection/caregiverSelection";
 import {colors} from "@/theme";
+import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import {Calendar} from "@/features/medication/MedicationPanel";
 import {confirmScheduledDose,type MedicationIntakeLogRecord} from "@/features/medication/medication";
 import {buildDoses,doseStatus,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
@@ -24,11 +26,17 @@ function Action({label,onPress,primary=false,disabled=false}:{label:string;onPre
 }
 export default function MedicationScheduleScreen(){
   const router=useRouter(),{user,profile}=useAuth();
-  const params=useLocalSearchParams<{seniorUid?:string}>();
+  const params=useLocalSearchParams<{seniorUid?:string|string[]}>();
+  const requestedUid=profile?.role==="family"?parseRequestedUid(params.seniorUid):"";
   if(!user||!profile)return null;
   return <SafeAreaView style={s.safe} edges={["top","bottom"]}>
-    <View style={s.header}><Action label="‹  Quay lại" onPress={()=>{if(router.canGoBack())router.back();else router.replace(profile.role==="senior"?"/home/senior":"/home/family");}}/><Text style={s.headerTitle}>Lịch uống thuốc</Text></View>
-    <Owner key={user.uid} user={user} profile={profile} requestedUid={typeof params.seniorUid==="string"?params.seniorUid:""}/>
+    <View style={s.screenShell}>
+      <View style={s.mainContent}>
+        <View style={s.header}><Action label="‹  Quay lại" onPress={()=>{if(router.canGoBack())router.back();else router.replace(profile.role==="senior"?"/home/senior":"/home/family");}}/><Text style={s.headerTitle}>Lịch uống thuốc</Text></View>
+        <Owner key={user.uid+":"+requestedUid} user={user} profile={profile} requestedUid={requestedUid}/>
+      </View>
+      {profile.role === "family" && <CaregiverBottomNav active="medication" subpage/>}
+    </View>
   </SafeAreaView>;
 }
 function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedUid:string}){
@@ -38,20 +46,21 @@ function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedU
   useEffect(()=>{
     if(!family)return;
     let active=true;
-    const stop=watchConnections(user.uid,"family",items=>{if(active){setConnections(items);setError(false);}},()=>{if(active){setConnections(null);setError(true);}});
+    const stop=watchConnections(user.uid,"family",items=>{if(active){setConnections(items);setError(false);}},()=>{if(active){setConnections(null);setError(true);}},requestedUid?()=>{if(active){setConnections(null);setError(true);}}:undefined);
     return()=>{active=false;stop();};
-  },[family,user.uid,retry]);
-  const selected=connections?.find(item=>item.seniorUid===chosen)??connections?.[0];
+  },[family,user.uid,retry,requestedUid]);
+  const selected=requestedUid?selectRequestedConnection(connections,user.uid,requestedUid):connections?.find(item=>item.seniorUid===chosen)??connections?.[0];
   const uid=family?selected?.seniorUid??"":user.uid;
   const name=family?selected?.seniorDisplayName??"":profile.fullName;
-  return <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+  return <ScrollView style={s.ownerScroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     {family&&<View style={s.card}>
       <Text style={s.muted}>Hồ sơ đang theo dõi</Text><Text style={s.title}>{name||"Chưa chọn người thân"}</Text>
-      {connections&&connections.length>1&&<Action label={picker?"Đóng danh sách":"Đổi người thân"} onPress={()=>setPicker(v=>!v)}/>}
-      {picker&&connections?.map(item=><Action key={item.id} label={(uid===item.seniorUid?"✓  ":"")+item.seniorDisplayName} onPress={()=>{setChosen(item.seniorUid);setPicker(false);}}/>)}
+      {!requestedUid&&connections&&connections.length>1&&<Action label={picker?"Đóng danh sách":"Đổi người thân"} onPress={()=>setPicker(v=>!v)}/>}
+      {!requestedUid&&picker&&connections?.map(item=><Action key={item.id} label={(uid===item.seniorUid?"✓  ":"")+item.seniorDisplayName} onPress={()=>{setChosen(item.seniorUid);setPicker(false);}}/>)}
       {!connections&&!error&&<ActivityIndicator color={colors.primary}/>}
       {error&&<><Text style={s.error}>Không thể tải kết nối.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></>}
       {connections?.length===0&&<Text style={s.muted}>Hãy kết nối người cao tuổi trước khi theo dõi lịch.</Text>}
+      {!!requestedUid&&connections!==null&&!selected&&<Text style={s.error}>Hồ sơ này không còn kết nối hoặc bạn không có quyền truy cập.</Text>}
     </View>}
     {!!uid&&<Content key={uid+":"+(selected?.id??"self")} user={user} profile={profile} uid={uid} name={name}/>}
   </ScrollView>;
@@ -66,6 +75,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   const doses=useMemo(()=>past?[]:buildDoses(medications??[],date),[past,medications,date]);
   const confirmed=useMemo(()=>new Map((logs??[]).filter(l=>l.scheduledDate===date).map(l=>[l.id,l])),[logs,date]);
   const count=doses.filter(d=>confirmed.has(d.id)).length;
+  const overdue=doses.filter(d=>!confirmed.has(d.id)&&doseStatus(d,false,now)==="Quá giờ — chưa xác nhận").length;
   const ready=logs!==null&&(past||medications!==null);
   const history=(logs??[]).filter(log=>past||!doses.some(d=>d.id===log.id));
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(false);},[]);
@@ -118,7 +128,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
     </View>
     {!ready&&(medicationError||logError)?<View style={s.card}><Text style={s.error}>Chưa tải được dữ liệu từ máy chủ. Không hiển thị trạng thái chưa xác minh.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></View>:!ready?<View style={s.card}><ActivityIndicator color={colors.primary}/><Text style={s.muted}>Đang tải lịch...</Text></View>:<>
       {past?<View style={s.card}><Text style={s.title}>Nhật ký thực tế · {logs?.length??0} bản ghi</Text><Text style={s.muted}>Không tái tạo lịch cũ từ thuốc hiện tại; chưa thể tính số liều thiếu trong quá khứ.</Text></View>:<>
-        <View style={[s.card,s.stats]}>{[[doses.length,"Tổng liều"],[count,"Đã uống"],[doses.length-count,"Chưa xác nhận"]].map(([n,label])=><View key={label} style={s.metric}><Text style={s.number}>{n}</Text><Text style={s.metricLabel}>{label}</Text></View>)}</View>
+        <View style={[s.card,s.stats]}>{[[doses.length,"Tổng liều"],[count,"Đã uống"],[overdue,"Quá giờ chưa xác nhận"]].map(([n,label])=><View key={label} style={s.metric}><Text style={s.number}>{n}</Text><Text style={s.metricLabel}>{label}</Text></View>)}</View>
         {incomplete>0&&<Text style={s.warning}>{incomplete} thuốc đang dùng chưa đủ thông tin lịch hoặc liều lượng hợp lệ. Cập nhật thuốc theo chỉ định chuyên môn.</Text>}
         {!family&&date===today&&<Action primary label={speaking?"■  Dừng đọc":"▷  Đọc lịch hôm nay"} onPress={()=>void speak()}/>}
         {doses.length===0&&<View style={s.card}><Text style={s.title}>Không có liều trong lịch ngày này</Text><Text style={s.muted}>Lịch chỉ lấy từ thuốc đang sử dụng, đủ thông tin và đúng thời gian.</Text></View>}
@@ -127,10 +137,16 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
           return <View key={dose.id} style={s.group}>
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={s.card}>
-              <View style={s.row}><Text style={[s.title,s.flex]}>{log?.medicationName??m.name}{(log?.strengthText??m.strengthText)?" · "+(log?.strengthText??m.strengthText):""}</Text><Text style={[s.status,log?s.green:status==="Sắp đến giờ"?s.blue:s.orange]}>{status}</Text></View>
-              <Text style={s.dosage}>{log?.dosage??m.dosage} {log?.dosageUnit??m.dosageUnit}</Text>
+              <View style={s.row}>
+                <View style={s.flex}>
+                  <Text style={s.title}>{log?.medicationName??m.name}</Text>
+                  {!!(log?.strengthText??m.strengthText)&&<Text style={s.muted}>{log?.strengthText??m.strengthText}</Text>}
+                </View>
+                <Text style={[s.status,log?s.green:status==="Chưa đến giờ"?s.neutral:status==="Sắp đến giờ"?s.blue:status==="Đến giờ uống"?s.orange:s.red]}>{status}</Text>
+              </View>
+              <Text style={s.dosage}>Liều dùng: {log?.dosage??m.dosage} {log?.dosageUnit??m.dosageUnit}</Text>
               {!log&&!!m.directionsText&&<><Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===dose.id}} onPress={()=>setExpanded(v=>v===dose.id?null:dose.id)} style={s.detailButton}><Text style={s.buttonText}>{expanded===dose.id?"Ẩn hướng dẫn":"Xem hướng dẫn sử dụng"}</Text></Pressable>{expanded===dose.id&&<Text style={s.muted}>{m.directionsText}</Text>}</>}
-              {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&<Action primary disabled={busy} label={busy?"Đang ghi nhận...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>}
+              {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&(status==="Đến giờ uống"||status==="Quá giờ — chưa xác nhận")&&<Action primary disabled={busy} label={busy?"Đang ghi nhận...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>}
             </View>
           </View>;
         })}
@@ -143,25 +159,33 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
       {past&&!history.length&&<View style={s.card}><Text style={s.muted}>Không có ghi nhận trong ngày này.</Text></View>}
     </>}
     {!family&&<View style={s.card}>
-      <View style={s.row}><View style={s.flex}><Text style={s.title}>Nhắc uống thuốc</Text><Text style={s.muted}>Trên thiết bị này</Text></View><Switch accessibilityLabel="Bật hoặc tắt nhắc uống thuốc" value={reminders.enabled} disabled={reminders.busy||!reminders.supported} onValueChange={()=>void reminders.toggle()} trackColor={{true:colors.primary}}/></View>
-      <Text style={s.muted}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Nội dung màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
-      <Text style={s.muted}>Lịch được đồng bộ khi mở ứng dụng hoặc quay lại ứng dụng. Không phải hệ thống cảnh báo y tế.</Text>
+      <View style={s.row}>
+        <View style={s.flex}>
+          <Text style={s.title}>Nhắc uống thuốc</Text>
+          <Text style={s.muted}>Thông báo trên thiết bị này</Text>
+        </View>
+        <Switch accessibilityLabel="Bật hoặc tắt nhắc uống thuốc" value={reminders.enabled} disabled={reminders.busy||!reminders.supported} onValueChange={()=>void reminders.toggle()} trackColor={{true:colors.primary}}/>
+      </View>
+      <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Nội dung màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
+      {reminders.enabled&&reminders.lastSyncedAt!==null&&<Text style={s.syncTime}>Đồng bộ gần nhất: {new Date(reminders.lastSyncedAt).toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})}</Text>}
+      <Text style={s.muted}>Thông báo chỉ hỗ trợ nhắc lịch, không thay thế người chăm sóc hoặc chỉ định của nhân viên y tế.</Text>
     </View>}
     <Text style={s.muted}>Xác nhận do người dùng khai báo, không phải xác minh y tế độc lập. Không tự đổi liều hoặc uống bù dựa trên trạng thái lịch.</Text>
   </>;
 }
 const s=StyleSheet.create({
-  safe:{flex:1,backgroundColor:colors.background},header:{flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:16,paddingVertical:6},
+  safe:{flex:1,backgroundColor:colors.background},screenShell:{flex:1},mainContent:{flex:1},ownerScroll:{flex:1},header:{flexDirection:"row",alignItems:"center",gap:12,paddingHorizontal:16,paddingVertical:6},
   headerTitle:{flex:1,color:colors.text,fontSize:21,fontWeight:"800"},content:{width:"100%",maxWidth:620,alignSelf:"center",padding:16,gap:12,paddingBottom:28},
   card:{padding:14,gap:10,borderRadius:15,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface},
   title:{color:colors.text,fontSize:17,fontWeight:"800",lineHeight:23},muted:{color:colors.muted,fontSize:14,lineHeight:20},
   row:{flexDirection:"row",alignItems:"center",gap:9,flexWrap:"wrap"},flex:{flex:1,minWidth:0},center:{flex:1,alignItems:"center",gap:3},
   dateRow:{flexDirection:"row",alignItems:"center",gap:10},button:{minHeight:46,borderRadius:11,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,alignItems:"center",justifyContent:"center",paddingHorizontal:12,paddingVertical:9},
   buttonText:{color:colors.primaryDark,fontSize:15,fontWeight:"800",textAlign:"center"},primary:{backgroundColor:colors.primaryDark,borderColor:colors.primaryDark},primaryText:{color:colors.white},disabled:{opacity:0.45},
-  stats:{flexDirection:"row",alignItems:"center",paddingVertical:13},metric:{flex:1,alignItems:"center",gap:4},number:{fontSize:24,fontWeight:"800",color:colors.primaryDark},metricLabel:{fontSize:13,color:colors.muted,textAlign:"center"},
-  group:{gap:6},slot:{fontSize:18,color:colors.primaryDark,fontWeight:"800",marginTop:4},dosage:{fontSize:17,color:colors.text,fontWeight:"700",lineHeight:23},
-  status:{maxWidth:"48%",fontSize:12,fontWeight:"800",paddingVertical:5,paddingHorizontal:8,borderRadius:8,overflow:"hidden"},
-  green:{backgroundColor:"#E7F5EB",color:"#20613A"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},
+  stats:{flexDirection:"row",alignItems:"center",paddingVertical:13},metric:{flex:1,alignItems:"center",gap:4},number:{fontSize:24,fontWeight:"800",color:colors.primaryDark},metricLabel:{fontSize:12,color:colors.muted,textAlign:"center",lineHeight:17},
+  group:{gap:6},slot:{fontSize:18,color:colors.primaryDark,fontWeight:"800",marginTop:4},dosage:{fontSize:16,color:colors.text,fontWeight:"700",lineHeight:23},
+  status:{maxWidth:"48%",fontSize:12,fontWeight:"800",textAlign:"center",paddingVertical:6,paddingHorizontal:9,borderRadius:8,overflow:"hidden"},
+  green:{backgroundColor:"#E7F5EB",color:"#20613A"},neutral:{backgroundColor:"#F0F2F4",color:"#59636E"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},red:{backgroundColor:"#FCE8E6",color:"#A3342B"},
+  reminderMessage:{color:colors.text,fontSize:14,lineHeight:20},syncTime:{color:colors.primaryDark,fontSize:13,fontWeight:"700"},
   warning:{color:colors.warning,fontSize:14,lineHeight:20,padding:4},error:{color:"#A3342B",fontSize:15,lineHeight:21},
   detailButton:{minHeight:44,justifyContent:"center",alignSelf:"flex-start"},history:{borderTopWidth:1,borderColor:colors.border,paddingTop:10,gap:5},
 });

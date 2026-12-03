@@ -17,23 +17,66 @@ import { services } from "@/lib/firebase";
 import { authError, validEmail } from "@/features/auth/validation";
 import { colors } from "@/theme";
 
+type LoginField = "email" | "password";
+
+function EyeIcon({ hidden }: { hidden: boolean }) {
+  return (
+    <View style={styles.eyeIcon} accessible={false}>
+      <View style={styles.eyeShape}>
+        <View style={styles.eyePupil} />
+      </View>
+      {hidden ? <View style={styles.eyeSlash} /> : null}
+    </View>
+  );
+}
+
 export default function LoginScreen() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [focusedField, setFocusedField] = useState<LoginField | null>(null);
 
-  const [busy,setBusy] = useState(false);
-  const [show,setShow] = useState(false);
   const lock = useRef(false);
+
   const handleLogin = async () => {
     if (lock.current) return;
-    if (!validEmail(email) || !password) { Alert.alert("Kiểm tra thông tin","Vui lòng nhập email hợp lệ và mật khẩu."); return; }
+
+    if (!validEmail(email) || !password) {
+      Alert.alert(
+        "Kiểm tra thông tin",
+        "Vui lòng nhập email hợp lệ và mật khẩu.",
+      );
+      return;
+    }
+
     if (!services) return;
-    lock.current = true; setBusy(true);
-    try { await signInWithEmailAndPassword(services.auth,email.trim(),password); }
-    catch(e) { Alert.alert("Đăng nhập",authError(e)); }
-    finally { lock.current=false; setBusy(false); }
+
+    lock.current = true;
+    setBusy(true);
+
+    try {
+      await signInWithEmailAndPassword(
+        services.auth,
+        email.trim(),
+        password,
+      );
+    } catch (error) {
+      Alert.alert("Đăng nhập", authError(error));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
   };
+
+  const inputFrameStyle = (field: LoginField) => [
+    styles.inputFrame,
+    focusedField === field && styles.inputFocused,
+  ];
+
+  const showEmulatorNotice =
+    __DEV__ && Boolean(services?.auth.emulatorConfig);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -51,80 +94,129 @@ export default function LoginScreen() {
             accessibilityLabel="Quay lại"
             onPress={() => router.back()}
             hitSlop={8}
-            style={styles.backButton}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed && styles.backPressed,
+            ]}
           >
             <Text style={styles.backText}>‹  Quay lại</Text>
           </Pressable>
 
           <View style={styles.headingGroup}>
-            <Text style={styles.title}>Đăng nhập</Text>
-            <Text style={styles.description}>Chào mừng bạn trở lại!</Text>
+            <Text accessibilityRole="header" style={styles.title}>
+              Đăng nhập
+            </Text>
+            <Text style={styles.description}>
+              Chào mừng bạn trở lại!
+            </Text>
           </View>
 
           <View style={styles.form}>
             <View style={styles.field}>
               <Text style={styles.label}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={email}
-                onChangeText={setEmail}
-                placeholder="example@email.com"
-                placeholderTextColor="#98A8AD"
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="next"
-              />
+              <View style={inputFrameStyle("email")}>
+                <TextInput
+                  style={styles.inputText}
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => setFocusedField("email")}
+                  onBlur={() => setFocusedField(null)}
+                  placeholder="example@email.com"
+                  placeholderTextColor="#91A4AA"
+                  keyboardType="email-address"
+                  textContentType="emailAddress"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  accessibilityLabel="Email"
+                />
+              </View>
             </View>
 
             <View style={styles.field}>
               <Text style={styles.label}>Mật khẩu</Text>
-              <TextInput
-                style={styles.input}
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Nhập mật khẩu"
-                placeholderTextColor="#98A8AD"
-                secureTextEntry={!show}
-                textContentType="password"
-                returnKeyType="done"
-                onSubmitEditing={handleLogin}
-              />
+              <View style={inputFrameStyle("password")}>
+                <TextInput
+                  style={styles.passwordInput}
+                  value={password}
+                  onChangeText={setPassword}
+                  onFocus={() => setFocusedField("password")}
+                  onBlur={() => setFocusedField(null)}
+                  placeholder="Nhập mật khẩu"
+                  placeholderTextColor="#91A4AA"
+                  secureTextEntry={!showPassword}
+                  textContentType="password"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onSubmitEditing={handleLogin}
+                  accessibilityLabel="Mật khẩu"
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+                  }
+                  accessibilityState={{ selected: showPassword }}
+                  hitSlop={4}
+                  onPress={() => setShowPassword(value => !value)}
+                  style={({ pressed }) => [
+                    styles.visibilityButton,
+                    pressed && styles.visibilityPressed,
+                  ]}
+                >
+                  <EyeIcon hidden={!showPassword} />
+                </Pressable>
+              </View>
             </View>
-
-            <Text onPress={()=>setShow(v=>!v)} style={styles.linkText}>{show?"Ẩn mật khẩu":"Hiện mật khẩu"}</Text>
-            <Pressable
-              disabled={busy}
-              accessibilityRole="button"
-              onPress={handleLogin}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryButtonText}>{busy?"Đang đăng nhập...":"Đăng nhập"}</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.links}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push("/role-select")}
-              style={styles.linkButton}
-            >
-              <Text style={styles.linkText}>Chưa có tài khoản? Đăng ký ngay</Text>
-            </Pressable>
 
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push("/auth/forgot")}
-              style={styles.linkButton}
+              style={({ pressed }) => [
+                styles.forgotButton,
+                pressed && styles.linkPressed,
+              ]}
             >
-              <Text style={styles.secondaryLinkText}>Quên mật khẩu?</Text>
+              <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+            </Pressable>
+
+            <Pressable
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy, busy }}
+              onPress={handleLogin}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && !busy && styles.pressed,
+                busy && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>
+                {busy ? "Đang đăng nhập..." : "Đăng nhập"}
+              </Text>
             </Pressable>
           </View>
 
-          <Text style={styles.notice}>
-            Chỉ sử dụng tài khoản kiểm thử trong môi trường Emulator.
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/role-select")}
+            style={({ pressed }) => [
+              styles.signupButton,
+              pressed && styles.linkPressed,
+            ]}
+          >
+            <Text style={styles.signupText}>
+              Chưa có tài khoản?{" "}
+              <Text style={styles.signupEmphasis}>Đăng ký ngay</Text>
+            </Text>
+          </Pressable>
+
+          {showEmulatorNotice ? (
+            <Text style={styles.notice}>
+              Chỉ sử dụng tài khoản kiểm thử trong môi trường Emulator.
+            </Text>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -145,14 +237,14 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: "center",
     paddingHorizontal: 24,
-    paddingTop: 14,
-    paddingBottom: 28,
-    gap: 22,
+    paddingTop: 8,
+    paddingBottom: 24,
+    gap: 15,
   },
   backButton: {
     alignSelf: "flex-start",
     justifyContent: "center",
-    minHeight: 42,
+    minHeight: 40,
     paddingRight: 12,
   },
   backText: {
@@ -160,9 +252,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
+  backPressed: {
+    opacity: 0.6,
+  },
   headingGroup: {
     gap: 6,
-    marginTop: 2,
+    marginTop: 0,
   },
   title: {
     color: colors.text,
@@ -172,31 +267,107 @@ const styles = StyleSheet.create({
   },
   description: {
     color: colors.muted,
-    fontSize: 16,
-    lineHeight: 23,
+    fontSize: 15,
+    lineHeight: 22,
   },
   form: {
-    gap: 18,
+    gap: 14,
   },
   field: {
-    gap: 8,
+    gap: 7,
   },
   label: {
     color: colors.text,
     fontSize: 15,
-    fontWeight: "700",
+    lineHeight: 21,
+    fontWeight: "600",
   },
-  input: {
+  inputFrame: {
     width: "100%",
     minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderRadius: 15,
+  },
+  inputFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.8,
+  },
+  inputText: {
+    flex: 1,
+    minHeight: 54,
     paddingHorizontal: 16,
     paddingVertical: 13,
     color: colors.text,
     fontSize: 16,
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: 54,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingVertical: 13,
+    color: colors.text,
+    fontSize: 16,
+  },
+  visibilityButton: {
+    width: 48,
+    minHeight: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 3,
+    borderRadius: 12,
+  },
+  visibilityPressed: {
+    backgroundColor: "#EAF5F4",
+  },
+  eyeIcon: {
+    width: 26,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  eyeShape: {
+    width: 21,
+    height: 14,
+    borderWidth: 1.7,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  eyePupil: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+  },
+  eyeSlash: {
+    position: "absolute",
+    width: 25,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: colors.primary,
+    transform: [{ rotate: "45deg" }],
+  },
+  forgotButton: {
+    alignSelf: "flex-end",
+    justifyContent: "center",
+    minHeight: 34,
+    paddingHorizontal: 2,
+    marginTop: -5,
+  },
+  forgotText: {
+    color: colors.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  linkPressed: {
+    opacity: 0.65,
   },
   primaryButton: {
     minHeight: 56,
@@ -204,7 +375,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 4,
+    marginTop: 2,
+    paddingHorizontal: 18,
   },
   primaryButtonText: {
     color: colors.white,
@@ -214,27 +386,24 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.82,
   },
-  links: {
-    alignItems: "center",
-    gap: 8,
-    paddingTop: 2,
+  buttonDisabled: {
+    opacity: 0.65,
   },
-  linkButton: {
-    minHeight: 42,
+  signupButton: {
+    alignSelf: "center",
     justifyContent: "center",
+    minHeight: 44,
     paddingHorizontal: 8,
   },
-  linkText: {
-    color: colors.primary,
-    fontSize: 15,
-    fontWeight: "700",
+  signupText: {
+    color: colors.muted,
+    fontSize: 14,
+    fontWeight: "500",
     textAlign: "center",
   },
-  secondaryLinkText: {
-    color: colors.primaryDark,
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
+  signupEmphasis: {
+    color: colors.primary,
+    fontWeight: "700",
   },
   notice: {
     color: colors.muted,

@@ -920,3 +920,92 @@ test("Phase 05: concurrent transactions converge; schedule rejects expired or ot
   await assertSucceeds(updateDoc(medRef,{endDate:"2000-01-01",updatedByUid:"s1",updatedAt:serverTimestamp(),revision:2}));
   await assertFails(setDoc(ref(family,"20:00"),data("f1","caregiver","20:00")));
 });
+
+
+const healthRecordData = (uid, actor = uid, overrides = {}) => ({
+  ownerUid: uid,
+  type: "bloodPressure",
+  value: 120,
+  secondaryValue: 80,
+  unit: "mmHg",
+  measuredAt: Timestamp.fromDate(new Date(Date.now() - 60_000)),
+  note: "",
+  createdByUid: actor,
+  updatedByUid: actor,
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...overrides,
+});
+
+test("Phase 08: owner creates and edits health records; connected caregiver is read-only", async () => {
+  await seedUsers();
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const senior = db("s1");
+  const caregiver = db("f1");
+  const stranger = db("f2");
+  const ownerRef = doc(senior, "elderlyProfiles", "s1", "healthRecords", "bp-1");
+  const caregiverRef = doc(caregiver, "elderlyProfiles", "s1", "healthRecords", "bp-1");
+  const strangerRef = doc(stranger, "elderlyProfiles", "s1", "healthRecords", "bp-1");
+
+  await assertSucceeds(setDoc(ownerRef, healthRecordData("s1")));
+  await assertSucceeds(getDoc(caregiverRef));
+  await assertSucceeds(getDocs(collection(caregiver, "elderlyProfiles", "s1", "healthRecords")));
+  await assertFails(getDoc(strangerRef));
+  await assertFails(setDoc(
+    doc(caregiver, "elderlyProfiles", "s1", "healthRecords", "caregiver-write"),
+    healthRecordData("s1", "f1"),
+  ));
+  await assertFails(updateDoc(caregiverRef, {
+    value: 125,
+    updatedByUid: "f1",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(deleteDoc(ownerRef));
+
+  await assertSucceeds(updateDoc(ownerRef, {
+    value: 125,
+    secondaryValue: 82,
+    updatedByUid: "s1",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(disconnect("f1", "s1", "ABCD2345", "f1"));
+  await assertFails(getDoc(caregiverRef));
+});
+
+test("Phase 08: health rules reject invalid schema, values, units and immutable-field changes", async () => {
+  await seedUsers();
+  const senior = db("s1");
+  const base = collection(senior, "elderlyProfiles", "s1", "healthRecords");
+
+  await assertFails(setDoc(doc(base, "invalid-pressure"), healthRecordData("s1", "s1", {
+    value: 70,
+    secondaryValue: 80,
+  })));
+  await assertFails(setDoc(doc(base, "invalid-unit"), healthRecordData("s1", "s1", {
+    unit: "kPa",
+  })));
+  await assertFails(setDoc(doc(base, "invalid-type"), healthRecordData("s1", "s1", {
+    type: "diagnosis",
+  })));
+  await assertFails(setDoc(doc(base, "invalid-extra"), healthRecordData("s1", "s1", {
+    diagnosis: "not-allowed",
+  })));
+  await assertFails(setDoc(doc(base, "future-time"), healthRecordData("s1", "s1", {
+    measuredAt: Timestamp.fromDate(new Date(Date.now() + 60_000)),
+  })));
+
+  const record = doc(base, "immutable");
+  await assertSucceeds(setDoc(record, healthRecordData("s1")));
+  await assertFails(updateDoc(record, {
+    ownerUid: "s2",
+    updatedByUid: "s1",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(record, {
+    createdByUid: "f1",
+    updatedByUid: "s1",
+    updatedAt: serverTimestamp(),
+  }));
+});

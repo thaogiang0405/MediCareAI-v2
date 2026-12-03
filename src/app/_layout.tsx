@@ -23,15 +23,20 @@ function Routes() {
     </Stack.Protected>
     <Stack.Protected guard={session.status === "ready" && session.profile?.role === "senior"}>
       <Stack.Screen name="home/senior"/>
+      <Stack.Screen name="my-medications"/>
     </Stack.Protected>
     <Stack.Protected guard={session.status === "ready" && session.profile?.role === "family"}>
       <Stack.Screen name="home/family"/>
+      <Stack.Screen name="family-connections"/>
+      <Stack.Screen name="caregiver-medications"/>
     </Stack.Protected>
     <Stack.Protected guard={session.status === "ready"}>
       <Stack.Screen name="profile"/>
       <Stack.Screen name="medication-schedule"/>
       <Stack.Screen name="ocr-probe"/>
       <Stack.Screen name="prescriptions"/>
+      <Stack.Screen name="ai-assistant"/>
+      <Stack.Screen name="health"/>
     </Stack.Protected>
   </Stack>;
 }

@@ -1,23 +1,24 @@
-import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Bell, HeartPulse, Pill, Sparkles, Users } from "lucide-react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
 import SeniorConnectionPanel from "@/features/connection/SeniorConnectionPanel";
 import MedicationPanel from "@/features/medication/MedicationPanel";
 import ScheduleHomeCard from "@/features/medication/ScheduleHomeCard";
 
-const features = [
-  {
-    symbol: "♡",
-    title: "Sức khỏe",
-    description: "Theo dõi các chỉ số cơ thể.",
-  },
-];
+type DashboardPanel = "updates" | "connections" | null;
 
 export default function SeniorHomeScreen() {
   const router = useRouter();
   const { profile } = useAuth();
+  const [activePanel, setActivePanel] = useState<DashboardPanel>(null);
+
+  function togglePanel(panel: Exclude<DashboardPanel, null>) {
+    setActivePanel(current => current === panel ? null : panel);
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -30,13 +31,20 @@ export default function SeniorHomeScreen() {
             <Text style={styles.brandSymbol}>✚</Text>
           </View>
           <Text style={styles.brandName}>MediCare AI</Text>
-          <View style={styles.previewBadge}>
-            <Text style={styles.previewText}>TÀI KHOẢN</Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mở hồ sơ cá nhân và đăng xuất"
+            onPress={() => router.push("/profile")}
+            style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.profileButtonText}>Hồ sơ</Text>
+          </Pressable>
         </View>
 
         <View style={styles.greeting}>
-          <Text style={styles.greetingTitle}>Xin chào, {profile?.fullName}!</Text>
+          <Text style={styles.greetingTitle}>
+            Xin chào, {profile?.fullName?.trim() || "bạn"}!
+          </Text>
           <Text style={styles.greetingDescription}>
             Chúc bạn một ngày vui khỏe và bình an.
           </Text>
@@ -44,40 +52,110 @@ export default function SeniorHomeScreen() {
 
         <ScheduleHomeCard />
 
-        <SeniorConnectionPanel />
-
-        <MedicationPanel />
-
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Tiện ích chăm sóc</Text>
-          <Text style={styles.sectionCaption}>1 tiện ích</Text>
+          <Text style={styles.sectionTitle}>Truy cập nhanh</Text>
+          <Text style={styles.sectionCaption}>Các chức năng chính</Text>
         </View>
 
         <View style={styles.featureGrid}>
-          {features.map((feature) => (
-            <View key={feature.title} style={styles.featureCard}>
-              <View style={styles.iconCircle}>
-                <Text style={styles.iconText}>{feature.symbol}</Text>
-              </View>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureDescription}>{feature.description}</Text>
-              <View style={styles.comingSoonBadge}>
-                <Text style={styles.comingSoonText}>Sắp ra mắt</Text>
-              </View>
-            </View>
-          ))}
+          <QuickAction
+            icon={Pill}
+            title="Thuốc của tôi"
+            description="Danh sách thuốc và ảnh đơn thuốc."
+            onPress={() => router.push("/my-medications")}
+          />
+          <QuickAction
+            icon={HeartPulse}
+            title="Theo dõi sức khỏe"
+            description="Ghi nhận chỉ số và xem lịch sử."
+            onPress={() => router.push("/health")}
+          />
+          <QuickAction
+            icon={Sparkles}
+            title="Trợ lý MediCare AI"
+            description="Hỏi đáp và hỗ trợ sử dụng ứng dụng."
+            onPress={() => router.push("/ai-assistant")}
+          />
+          <QuickAction
+            icon={Users}
+            title="Người thân"
+            description="Xem và quản lý kết nối gia đình."
+            expanded={activePanel === "connections"}
+            onPress={() => togglePanel("connections")}
+          />
         </View>
 
-        <View style={styles.footerCard}>
-          <Text style={styles.footerTitle}>MediCare AI đồng hành cùng bạn</Text>
-          <Text style={styles.footerDescription}>
-            Các tiện ích sẽ được mở lần lượt sau khi hoàn thiện kết nối và kiểm thử.
-          </Text>
-        </View>
+        <QuickAction
+          wide
+          icon={Bell}
+          title="Thông tin từ người thân"
+          description="Xem thông báo thuốc và đề xuất cần bạn xem xét."
+          expanded={activePanel === "updates"}
+          onPress={() => togglePanel("updates")}
+        />
 
-        <Text onPress={() => router.push("/profile")} style={styles.link}>Hồ sơ cá nhân và đăng xuất</Text>
+        {activePanel === "updates" && (
+          <MedicationPanel compact view="updates" />
+        )}
+        {activePanel === "connections" && <SeniorConnectionPanel />}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function QuickAction({
+  icon: Icon,
+  title,
+  description,
+  onPress,
+  expanded = false,
+  wide = false,
+}: {
+  icon: typeof Pill;
+  title: string;
+  description: string;
+  onPress: () => void;
+  expanded?: boolean;
+  wide?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title + ". " + description}
+      accessibilityHint={expanded ? "Thu gọn khu vực này" : "Mở khu vực này"}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.featureCard,
+        wide && styles.featureCardWide,
+        expanded && styles.featureCardActive,
+        pressed && styles.pressed,
+      ]}
+    >
+      {wide ? (
+        <>
+          <View style={styles.iconCircle}>
+            <Icon size={21} color={colors.primary} strokeWidth={2} />
+          </View>
+          <View style={styles.featureCopy}>
+            <Text style={styles.featureTitle}>{title}</Text>
+            <Text style={styles.featureDescription}>{description}</Text>
+          </View>
+          <Text style={styles.featureArrow}>{expanded ? "⌃" : "›"}</Text>
+        </>
+      ) : (
+        <>
+          <View style={styles.featureTop}>
+            <View style={styles.iconCircle}>
+              <Icon size={21} color={colors.primary} strokeWidth={2} />
+            </View>
+            <Text style={styles.featureArrow}>{expanded ? "⌃" : "›"}</Text>
+          </View>
+          <Text style={styles.featureTitle}>{title}</Text>
+          <Text style={styles.featureDescription}>{description}</Text>
+        </>
+      )}
+    </Pressable>
   );
 }
 
@@ -90,20 +168,20 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 620,
     alignSelf: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 28,
-    gap: 12,
+    gap: 14,
   },
   header: {
-    minHeight: 38,
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
   },
   brandMark: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 11,
     backgroundColor: colors.primary,
     alignItems: "center",
@@ -111,26 +189,28 @@ const styles = StyleSheet.create({
   },
   brandSymbol: {
     color: colors.white,
-    fontSize: 19,
+    fontSize: 20,
     fontWeight: "800",
   },
   brandName: {
     color: colors.primary,
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: "800",
     flex: 1,
   },
-  previewBadge: {
-    backgroundColor: colors.soft,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  profileButton: {
+    minHeight: 42,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  previewText: {
+  profileButtonText: {
     color: colors.primaryDark,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+    fontSize: 14,
+    fontWeight: "700",
   },
   greeting: {
     gap: 3,
@@ -165,85 +245,67 @@ const styles = StyleSheet.create({
   featureGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 10,
   },
   featureCard: {
     width: "48%",
+    minWidth: 132,
     flexGrow: 1,
-    minHeight: 144,
+    minHeight: 132,
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 12,
-    gap: 5,
+    borderRadius: 17,
+    padding: 13,
+    gap: 8,
+  },
+  featureCardWide: {
+    width: "100%",
+    minWidth: 0,
+    minHeight: 76,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  featureCardActive: {
+    backgroundColor: colors.soft,
+    borderColor: colors.primary,
+  },
+  featureTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     backgroundColor: colors.soft,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 2,
   },
-  iconText: {
-    color: colors.primary,
-    fontSize: 20,
-    fontWeight: "700",
+  featureCopy: {
+    flex: 1,
+    gap: 3,
   },
   featureTitle: {
     color: colors.text,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 21,
     fontWeight: "800",
   },
   featureDescription: {
     color: colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  comingSoonBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: colors.soft,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    marginTop: "auto",
-  },
-  comingSoonText: {
-    color: colors.primaryDark,
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  footerCard: {
-    backgroundColor: colors.soft,
-    borderRadius: 16,
-    padding: 15,
-    gap: 4,
-  },
-  footerTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  footerDescription: {
-    color: colors.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 18,
   },
-  link: {
+  featureArrow: {
     color: colors.primary,
-    textAlign: "center",
-    fontWeight: "800",
-    fontSize: 14,
-    paddingTop: 2,
-  },
-  secondaryLink: {
-    color: colors.primaryDark,
-    textAlign: "center",
+    fontSize: 25,
+    lineHeight: 29,
     fontWeight: "600",
-    fontSize: 13,
-    paddingBottom: 4,
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

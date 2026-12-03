@@ -1,6 +1,6 @@
 # Tiến độ — MediCare AI V2
 
-Cập nhật: 28/11/2026
+Cập nhật: 29/11/2026
 
 ## Phase 01 — Nền tảng và giao diện
 
@@ -110,7 +110,7 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - In-app medication notifications are included in Phase 04. Remote push notifications while the app is closed, OCR, and scheduled dose confirmation remain future work (Phase 05/06). No paid service or native dependency added.
 
 
-## Phase 05 — Medication schedule, local reminders and voice (in progress)
+## Phase 05 — Medication schedule, local reminders and voice (merged)
 
 - Started on `feature/phase-05-medication-reminders` from Phase 04 merge `b89fd72`; no changes to UI redesign branch or PR #4.
 - Derived schedule from complete active medications, Vietnam timezone, inclusive start/end dates; past dates show actual logs only. No invented dose/time.
@@ -121,3 +121,111 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - [ ] Windows checks and explicit approval to publish the Phase 05 Rules to medicare-ai-cf804.
 - [ ] Physical iPhone acceptance: live confirmation, multi-caregiver isolation, notifications in foreground/background/closed Expo Go, logout cancellation, voice and audio.
 - Optional notes remain supported in the data layer; current confirmation UI uses an empty note. Notification plan is bounded; local delivery and synchronization while the app is closed are not guaranteed. No merge before owner acceptance.
+
+
+### Phase 05 — Final status
+- PR #5 merged on 28/11/2026 at `33f27a99740fa3ab73274305643c323f91d398d1` (verified GitHub). Owner provided staging Rules deploy-success logs and accepted functionality. Earlier pending deployment/merge notes are superseded.
+
+## Phase 06 — Prescription OCR and source images (merged)
+- PR #6 merged on 28/11/2026 at `d03dff49199fdf236912ab47857002874cf65766` (verified GitHub).
+- Tesseract OCR via WebView; review and edit extraction; role-aware create/propose; source-image archive with Firestore chunks and existing permissions. Owner reports Rules deployed to staging.
+- Owner's Windows log after Phase 06 merge: typecheck, lint and 18/18 unit tests passed. Device acceptance of each OCR scenario not independently verified here.
+
+
+## Phase 07 — AI Healthcare Assistant (in progress)
+
+- Created `feature/phase-07-ai-assistant` from the Phase 06 merge commit; main and the caregiver UI branch remain unchanged.
+- Owner installed Ollama on Windows and downloaded `qwen3:4b-instruct`. The model answered a synthetic Vietnamese app-navigation question through the local Ollama API.
+- Owner-reported smoke test: first response 8.88 s including 8.10 s model load; second response 0.52 s; 17 generated tokens in each response. These are single synthetic measurements, not a sustained benchmark or medical-quality validation.
+- Owner-reported hardware: Intel Core i7-13620H, 15.71 GB RAM, NVIDIA RTX 3050 Laptop GPU with 4 GB VRAM. `ollama ps` reported 28% CPU / 72% GPU allocation, 3.2 GB model footprint and 2048 context; `nvidia-smi` showed 2315 MiB GPU memory in use at capture time.
+- Owner-reported Wi-Fi IPv4: `192.168.1.15/24`. This is the laptop's current private LAN address and may change when reconnecting to Wi-Fi.
+- Added `scripts/phase07-ollama-smoke.mjs` for synthetic local model checks and `scripts/phase07-ollama-proxy.mjs` for a narrow authenticated private-LAN chat endpoint. Added `npm run ai:proxy`.
+- The proxy binds to the Windows host, accepts private IPv4 clients only, uses an ephemeral bearer token printed at startup, limits request size/history, fixes the model and Ollama destination, and does not log chat content. It does not expose Ollama port 11434 directly.
+- The proxy currently uses a generic safety system prompt and synthetic conversations only. It is not connected to Firebase, medication records, reminders, or health measurements. Do not send personal health information during this connectivity test.
+- [ ] Owner to pull this branch on Windows, syntax-check and start the proxy, then verify `/health` from iPhone Safari on the same trusted Wi-Fi.
+- [ ] Verify authenticated chat request from the iPhone, then design the in-app chat UI and session handling.
+- [ ] Review Firebase authorization and data-minimization before any future retrieval of personal medication data. The model must never write medication records or independently decide doses.
+- [ ] Test iPhone/Expo Go, failure states, local-network permissions and privacy controls. No Phase 07 PR or merge yet.
+
+### Phase 07 — Local assistant app integration (implementation added; device test pending)
+- Added `src/features/ai/assistant.ts`: typed client for the authenticated local proxy, request-history validation, safe error mapping and no persistence.
+- Added `src/app/ai-assistant.tsx`: Vietnamese chat screen with safety notice, loading/error states, bounded in-memory conversation, and no Firestore/health-data retrieval.
+- Added `src/features/ai/AssistantHomeCard.tsx` to both senior and caregiver home screens; registered the protected route in the authenticated Stack.
+- Documented `EXPO_PUBLIC_MEDICARE_AI_PROXY_URL` and `EXPO_PUBLIC_MEDICARE_AI_PROXY_TOKEN` in `.env.example`. The temporary token is a development credential bundled into the Expo app; use only on a trusted private Wi-Fi network and never commit the actual token or use this design in production.
+- Owner confirmed the iPhone Safari health check returned the expected JSON from the Windows proxy. This confirms LAN reachability only; authenticated chat, Expo Go HTTP/Local Network permissions, TypeScript, ESLint, and physical-device chat remain unverified.
+- [ ] Add the proxy URL/token to the existing local `.env` without replacing Firebase settings; restart Expo with cache cleared.
+- [ ] Run typecheck, lint, unit tests and Expo Doctor on Windows; fix all failures before device acceptance.
+- [ ] Test a real Vietnamese chat question from the new in-app assistant screen on iPhone. Do not send real health or medication data in this prototype.
+- [ ] Review token lifecycle and replace this temporary development proxy with a properly authenticated, TLS-protected backend before any wider deployment.
+
+### Phase 07 — iPhone evidence and safety/data refinement (29/11/2026)
+- Owner's Windows log before this revision: typecheck and lint passed; 18/18 existing unit tests passed; Expo Doctor 20/20 after generating npm lockfile. These results do not certify the new revision.
+- Owner supplied four physical-iPhone chat screenshots: Qwen Vietnamese responses and LAN connectivity confirmed; medical dose-increase refusal and no invented personal count observed. Failed cases: invented navigation item, raw Markdown markers, emergency response mentioning aspirin despite the project's no-prescribing rule. No emergency case accepted yet.
+- Replaced arbitrary free-text LAN requests with allowlisted public topic IDs only. Qwen runs locally and selects an approved answer using a strict 1/2 output; invalid output fails honestly. It is intentionally limited to controlled topics rather than unconstrained medical/general conversation; unknown questions receive a local clarification/limit message. Earlier raw-chat proxy and broad conversation description are superseded. No personal question text, Firestore records, Firebase tokens or voice recordings are sent to this proxy.
+- Added deterministic emergency/clinical routing, scoped server-only Firestore reads with caregiver connection/pair checks before and after retrieval, role-limited requests, existing schedule/date/status logic, and chat reset on account/connection change and background/blur. No Firestore Rules or schema changes. Read-only data answers work without Ollama. Personal answers are snapshots at time of query, not continuously updated historical chat entries.
+- Added listening controls using existing expo-speech; manual activation only, stop on leaving/reset/background; retry, cancel/discard, new conversation, compact layout, source labels and schedule shortcut. No new packages. Added 6 regression tests in tests/assistant-policy.test.mjs; execution pending.
+- Proxy is still a trusted-LAN HTTP development service using a disposable token, not production authentication; only public topic IDs. Restart proxy and refresh temporary token in local .env after pulling. No real personal data or credentials over unencrypted LAN; no port forwarding. Separate microphone/STT is not implemented; local Whisper feasibility and secure audio transport still pending.
+- [ ] Windows typecheck, lint, 24 expected unit tests, Expo Doctor; verify proxy authenticated public-topic chat, emergency response, live medication counts and permission revocation on iPhone; TTS and UI acceptance; microphone feasibility separately. No merge. PR #4 verified open/draft and untouched.
+
+
+### Phase 07 — Voice input implementation (29/11/2026)
+- Owner confirmed the complete Phase 07 checklist can be carried out on iPhone. The supplied screenshot confirms the emergency route now says call 115 and does not suggest aspirin. Do not infer that the new microphone has been device-tested.
+- Added expo-audio (~58.0.12) and expo-file-system (~58.0.15); Expo SDK 58 documentation lists expo-audio as included in Expo Go. No custom native module or paid Apple Developer account is required for this prototype.
+- Added push-to-talk recording: microphone permission is requested only after user taps the mic; 20-second auto-stop; no background recording; stop/cancel on app background, leaving screen, or starting a new conversation. The recording is transcribed locally and inserted into the text field; the user must review and explicitly press Send.
+- Added local Vietnamese faster-whisper 1.2.1 server on Windows CPU int8 (small, six threads maximum) to avoid consuming the laptop's 4 GB GPU alongside Ollama. First run downloads the Whisper model to the user's local AppData cache.
+- Audio is sent only to the laptop over HTTPS using a local mkcert CA and IP-specific certificate; no TLS verification bypass. The iPhone must install and explicitly trust the local root certificate. Server accepts only private LAN clients, bearer token, M4A, 6 MB maximum, 20 seconds maximum, 8 requests/minute per IP and one inference at a time. Audio is held in a temporary file and removed after processing; no transcript/audio request logs. No cloud STT.
+- Added scripts/voice/voice_server.py, requirements.txt, setup-certificate.ps1, README.md, src/features/ai/voice.ts and microphone controls in src/app/ai-assistant.tsx. Added local cert, key, venv and cache ignores; added npm voice:cert / voice:setup / voice:server scripts and .env.example variables.
+- The current temporary token is bundled into the Expo development app; this remains a trusted-LAN prototype only, not production medical-data security. Never port-forward the voice service. Keep the mkcert CA private key off the phone and out of Git.
+- [ ] User must run npm install / npx expo install to create/update package-lock.json; install mkcert and Python 3.11; generate certificate; install/trust the CA on iPhone; install faster-whisper; start HTTPS server; configure local .env; restart Expo.
+- [ ] Run typecheck, lint, unit tests and Expo Doctor after package installation. Verify microphone permission, record/stop/auto-stop, Vietnamese recognition, editing before send, cancel/background cleanup, HTTPS certificate validation, and no raw audio/transcript leakage. Voice input is not yet accepted or merged.
+
+- CI follow-up: TypeScript, ESLint, unit tests, Firebase Auth Emulator and Firestore Rules Emulator passed. Expo Doctor found expo-audio's required peer dependency expo-asset missing; added SDK 58 compatible expo-asset (~58.0.21). Re-run CI/Expo Doctor to verify the fix.
+
+- CI result for commit 0de3160e5fbec8aaab7b4fddc52d80e2ffc12efe: TypeScript, ESLint, Unit Tests, Firebase Authentication Emulator, Firestore Rules Emulator, Expo Doctor and production dependency audit all passed. Expo Doctor initially found the missing expo-asset peer dependency; it was added (~58.0.21) and the subsequent full CI run passed. A Python syntax-check step for the new local Whisper server has also been added to CI and is awaiting its run.
+
+- Final CI for current microphone branch commit 5d5d45408022634bbebf6a2ccc9b1d08c6a4796c: PASS. TypeScript, ESLint, Unit Tests, Firebase Authentication Emulator, Firestore Rules Emulator, Python syntax check for voice_server.py, Expo Doctor and dependency audit all completed successfully. This is repository CI evidence only; microphone recording, TLS trust and Vietnamese recognition still require physical iPhone/laptop acceptance.
+
+
+### Phase 07 — Expanded Vietnamese question understanding (29/11/2026)
+- Expanded the fixed public-topic catalogue to cover app introduction, schedule navigation, prescription OCR and saved images, family connection, reminders, medication proposals, role permissions, medication management, dose confirmation, privacy, profile, registration, account recovery and general sleep habits.
+- Expanded Firebase-only data intents for today's schedule, next dose, unconfirmed doses, confirmed doses, overdue doses, active medications, proposal status and active family connections. No write actions were added.
+- Added accent/punctuation normalization, polite conversational wrappers, a conservative domain-word typo/ASR correction dictionary and selected common recognition aliases. This does not attempt to repair arbitrary sentences or medicine names, doses, strengths, quantities or times.
+- Added explicit emergency-priority handling, negation-aware symptom checks, a specific missed-dose safety response, and honest fallbacks for unsupported history/future dates and medicine inventory.
+- Added regression coverage in tests/assistant-policy.test.mjs. GitHub Actions run 46283226923 for commit 5de209903924fc2281a6e0f8fb12d5892f389d20 passed TypeScript, ESLint, 30 unit tests, Firebase Authentication Emulator (1/1), Firestore Rules Emulator (26/26), Whisper Python syntax and Expo Doctor (20/20). Production dependency audit reports 3 moderate upstream findings and was configured as continue-on-error; no forced dependency upgrade was applied.
+- CI success is repository evidence only. The expanded questions still require physical iPhone acceptance with representative senior/caregiver accounts and realistic Firebase records. No Phase 07 merge is authorized yet.
+
+
+### Phase 07 — Local conversation and hands-free voice-call prototype (30/11/2026)
+- Supersedes the earlier fixed-topic-only and push-to-talk-only descriptions above for the current branch head. The earlier behavior remains available for approved app-help topics and Firebase-backed personal-data intents.
+- Added a separate `conversation` intent for safe everyday social conversation. Medical symptoms, medication/treatment questions, emergencies, self-harm risk, credentials, identifiers, age/number details, prompt-injection attempts and requests about other accounts remain outside free-form Qwen chat. Personal Firebase data continues to be read only in the app through the existing authenticated, role-scoped Firebase path.
+- Added `POST /api/conversation` to the local Ollama proxy. It accepts a single policy-approved message and at most six prior safe conversation turns (500 characters per turn); the server rechecks every user turn with `classify()`. The Qwen system prompt requires short, warm Vietnamese, no medical advice, no personal-data requests, no Firebase access, no fabricated real-time information and no copyrighted song lyrics. Model output is length/control-character checked and medication-prescribing patterns are rejected.
+- The local proxy now uses the same IP-specific mkcert certificate as the Whisper server and requires HTTPS. It remains private-LAN development only, uses a temporary bearer token, has a single in-flight inference and a 12-request/minute limit, and must never be port-forwarded or exposed to the Internet. The local `.env` proxy URL must use `https://<Wi-Fi-IP>:8765`; its token is refreshed whenever the proxy restarts.
+- Added the Gọi MediCare interface: user starts a foreground call; expo-audio records up to 20-second segments; iOS metering ends a turn after approximately 1.8 seconds of silence; Whisper transcribes over HTTPS; policy routes the text; Firebase data remains in-app; safe everyday conversation goes to local Qwen over HTTPS; expo-speech reads the answer in Vietnamese and automatically restarts listening. User can interrupt speech or end the call. Two consecutive no-speech segments end the call. No background recording is enabled.
+- Only the last six messages tagged as safe conversation are included as local Qwen context. Chat context is in screen memory, not saved to Firestore. Raw audio is never sent to Qwen and is deleted by the transcription client/server after processing. The app does not send these local-development conversations to a cloud AI provider.
+- Added tests for everyday conversation, health/privacy routing, prompt injection, OTP/address details and additional symptom/self-harm cases. GitHub Actions run 46293549981 for commit 0b8ab775d759f5a6e7688d9d27310f49f9527d8d passed the first conversation/voice implementation. Final CI run 46294776935 for current code commit 28454968924a6e87bf8f875581e8e6a3fb1a2a24 also passed: TypeScript, ESLint (3 React ref-cleanup warnings; zero errors), 33 unit tests, Firebase Authentication Emulator (1/1), Firestore Rules Emulator (26/26), Node syntax check for the HTTPS Ollama proxy, Whisper Python syntax, Expo Doctor (20/20), and the dependency audit step (3 moderate upstream findings; audit is continue-on-error). This confirms repository checks only; hands-free audio, TLS trust and conversation quality still require physical iPhone acceptance.
+- Added a CI `node --check` step for the local Ollama proxy. Current local development still requires the laptop to run Ollama, Whisper and the proxy; this is not yet the central production server. The iPhone has not yet accepted the new hands-free call in a physical-device test. No Firebase project, Firestore schema/rules, or Phase 02–06 behavior was changed. No Phase 07 merge is authorized yet.
+
+- Barge-in noise-sensitivity tuning: automatic interruption now requires six consecutive microphone-meter samples above -28 dB (approximately 1.25 seconds at the current 250 ms sampling interval), instead of three samples above -36 dB. The audio look-back is 1.5 seconds to retain the beginning of a phrase despite the longer detection window. Brief bumps and quiet room noise are covered by regression tests; loud sustained TV audio or nearby speech may still trigger. Keep the manual interrupt control available. Physical-device tuning remains required before acceptance.
+
+- Voice turn endpoint tuning: reduced the silence hangover after detected user speech from 1.8 seconds to 1.25 seconds (usually 1.25–1.5 seconds with 250 ms metering). This is separate from the conservative barge-in threshold used while MediCare is speaking; the -28 dB / six-sample barge-in settings remain unchanged. Added unit tests for short pauses, no-speech state, threshold crossing and invalid durations. Physical iPhone acceptance is still required.
+
+- Local AI latency optimization: Ollama proxy now runs a short Qwen warm-up request before opening its HTTPS listener and requests a 15-minute keep-alive after activity (overridable with the non-public `MEDICARE_OLLAMA_KEEP_ALIVE` environment variable). Whisper now runs a short synthetic-silence inference warm-up before announcing server readiness. The app preloads and caches the Vietnamese iOS speech voice rather than querying the voice list on every reply. These changes target cold-start and repeated TTS setup overhead; actual end-to-end latency still needs measurement on the user's iPhone and laptop. No Firebase, medication, health-policy or barge-in thresholds were changed.
+
+- Voice turn endpoint refinement: reduced the post-speech silence threshold from 1.25 seconds to 1.0 second. With 250 ms microphone metering, expected endpointing is about 1.0–1.25 seconds after speech stops. Regression tests now verify pauses below 1 second remain open and the turn finalizes at 1 second. This saves roughly 250 ms but may split unusually long pauses between phrases; validate conversational naturalness on the physical iPhone before accepting the setting.
+
+## Phase 08 — Health Monitoring (in progress)
+
+- Started on feature/phase-08-health-monitoring from the latest main commit d03dff4; Phase 07 remains isolated on feature/phase-07-ai-assistant and is not merged or modified.
+- Added local-only Git ignore rules for scripts/voice/.venv/ and scripts/voice/certs/; the private key and local certificates are not committed.
+- Added package-lock.json and pushed the branch checkpoint 1a8b330. Baseline checks on Windows: TypeScript PASS, ESLint PASS, unit tests 18/18 PASS, Expo Doctor 20/20 PASS.
+- npm audit --omit=dev reports 3 Moderate transitive minimatch advisories through Expo fingerprint tooling. npm audit fix --force proposes a breaking downgrade to Expo SDK 52 and was deliberately not run.
+- Phase 08 data/security foundation: elderlyProfiles/{uid}/healthRecords/{recordId}; six self-reported measurement types; owner-only create/update, connected-caregiver read while the connection remains active, and deletion denied.
+- Firestore Rules changes are branch-only and have not been deployed. Rule tests are added but must be executed before any deployment.
+- [ ] Run TypeScript, ESLint, unit tests, Firestore Rules tests and Expo Doctor after pulling the implementation commit to Windows.
+- [ ] Complete the iPhone Expo Go UI acceptance tests for entry, history, chart and caregiver read-only access.
+- [ ] Owner approval is required before deploying the Phase 08 Firestore Rules to staging.
+- [ ] Do not merge Phase 08 into main; Phase 09 performs overall integration.
+
+- Follow-up review found and corrected a Firestore Rules test collection-reference construction bug and hardened metric-type validation against inherited object keys. These corrections still require test execution; no Rules deployment has occurred.
+
+- Phase 08 UI implementation started: added a dedicated health screen for senior owners and connected caregivers, with metric entry/editing, recent overview, filtered history and a lightweight trend chart. The screen uses the existing health Firestore service and connection listener; caregiver access remains read-only. Changes require local typecheck/lint/tests and iPhone validation. No Firebase Rules deployment.
