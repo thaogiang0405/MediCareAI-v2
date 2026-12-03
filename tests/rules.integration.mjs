@@ -44,6 +44,7 @@ const db = uid =>
 const profileData = (uid, primaryRole = "elderly", displayName = "Nguyễn Văn An") => ({
   uid,
   displayName,
+  phoneNumber: "0912345678",
   primaryRole,
   roles: {
     elderly: primaryRole === "elderly",
@@ -70,6 +71,37 @@ test("owner creates and reads elderly and caregiver profiles", async () => {
       throw new Error("Expected the created profile to be readable by its owner.");
     }
   }
+});
+
+
+test("new profiles require a valid phone; legacy profiles can add one from the app", async () => {
+  const missingPhone = profileData("missing-phone");
+  delete missingPhone.phoneNumber;
+  await assertFails(setDoc(userRef(db("missing-phone"), "missing-phone"), missingPhone));
+
+  await assertFails(setDoc(userRef(db("invalid-phone"), "invalid-phone"), {
+    ...profileData("invalid-phone"),
+    phoneNumber: "call-me",
+  }));
+
+  const legacyProfile = profileData("legacy-user");
+  delete legacyProfile.phoneNumber;
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(userRef(context.firestore(), "legacy-user"), legacyProfile);
+  });
+
+  const legacyStore = db("legacy-user");
+  await assertSucceeds(getDoc(userRef(legacyStore, "legacy-user")));
+  await assertFails(updateDoc(userRef(legacyStore, "legacy-user"), {
+    phoneNumber: "not-a-phone",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(userRef(legacyStore, "legacy-user"), {
+    phoneNumber: "0912345678",
+    updatedAt: serverTimestamp(),
+  }));
+  const updated = await assertSucceeds(getDoc(userRef(legacyStore, "legacy-user")));
+  assertEqual(updated.data().phoneNumber, "0912345678");
 });
 
 test("anonymous users cannot read or create profiles", async () => {
@@ -264,6 +296,81 @@ async function active(uid) {
   return snap.docs.filter(d => d.data().status === "connected").map(d => d.id).sort().join(",");
 }
 
+
+test("only active connected participants can read each other's profile phone number", async () => {
+  await seedUsers();
+
+  await assertFails(getDoc(userRef(db("s1"), "f1")));
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const seniorReadingFamily = await assertSucceeds(getDoc(userRef(db("s1"), "f1")));
+  assertEqual(seniorReadingFamily.data().phoneNumber, "0912345678");
+  const familyReadingSenior = await assertSucceeds(getDoc(userRef(db("f1"), "s1")));
+  assertEqual(familyReadingSenior.data().phoneNumber, "0912345678");
+
+  await assertFails(getDoc(userRef(db("f2"), "f1")));
+  await assertSucceeds(disconnect("f1", "s1", "ABCD2345", "f1"));
+  await assertFails(getDoc(userRef(db("s1"), "f1")));
+});
+
+const emergencyContactRef = (store, uid) => doc(store, "emergencyContacts", uid);
+const emergencyContactData = (uid, familyUid, connectionId) => ({
+  ownerUid: uid,
+  contactUid: familyUid,
+  connectionId,
+  contactName: names[familyUid],
+  updatedAt: serverTimestamp(),
+});
+
+test("only the elderly owner can save an active connected family member as emergency contact", async () => {
+  await seedUsers();
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const senior = db("s1");
+  const reference = emergencyContactRef(senior, "s1");
+  const empty = await assertSucceeds(getDoc(reference));
+  if (empty.exists()) throw new Error("Expected no emergency contact before setup.");
+  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+  const saved = await assertSucceeds(getDoc(reference));
+  assertEqual(saved.data().contactName, names.f1);
+  if ("phoneNumber" in saved.data()) throw new Error("Emergency contact must not duplicate the profile phone number.");
+
+  await assertFails(getDoc(emergencyContactRef(db("f1"), "s1")));
+  await assertFails(getDoc(emergencyContactRef(db("s3"), "s1")));
+  await assertFails(setDoc(
+    emergencyContactRef(db("f1"), "s1"),
+    emergencyContactData("s1", "f1", "ABCD2345"),
+  ));
+});
+
+test("emergency contact requires the connected relative to have a valid profile phone", async () => {
+  await seedUsers();
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const senior = db("s1");
+  const reference = emergencyContactRef(senior, "s1");
+
+  const legacyFamilyProfile = profileData("f1", "caregiver", names.f1);
+  delete legacyFamilyProfile.phoneNumber;
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(userRef(context.firestore(), "f1"), legacyFamilyProfile);
+  });
+
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+  await assertSucceeds(updateDoc(userRef(db("f1"), "f1"), {
+    phoneNumber: "0912345678",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f2", "EFGH6789")));
+  await assertSucceeds(disconnect("f1", "s1", "ABCD2345", "f1"));
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+});
+
 test("family creates a code using actual client transaction reads; senior can preview, others cannot list", async () => {
   await seedUsers();
   await assertSucceeds(issue("f1","ABCD2345"));
@@ -326,7 +433,8 @@ test("unrelated users cannot read/list/write pair, history, profiles or health r
   await assertFails(getDoc(pairRef(stranger,"f1","s1")));
   await assertFails(getDocs(query(collection(stranger,"connections"),where("familyUid","==","f1"))));
   await assertFails(getDocs(collection(db("f1"),"connections")));
-  await assertFails(getDoc(userRef(db("f1"),"s1")));
+  await assertSucceeds(getDoc(userRef(db("f1"),"s1")));
+  await assertFails(getDoc(userRef(db("f2"),"s1")));
   await assertFails(getDoc(doc(db("f2"),"elderlyProfiles","s1","medications","m1")));
   await assertFails(disconnect("f1","s1","ABCD2345","s3"));
   await assertFails(setDoc(pairRef(db("s1"),"f2","s1"),{ connectionId:"ABCD2345",status:"connected",updatedAt:serverTimestamp() }));

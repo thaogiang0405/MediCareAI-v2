@@ -15,11 +15,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { createUserWithEmailAndPassword, validatePassword } from "firebase/auth";
 import { services } from "@/lib/firebase";
 import { completeProfile } from "@/features/profile/profile";
+import { isValidPhoneNumber, normalizePhoneNumber } from "@/features/profile/phone";
 import { authError, isRole, validEmail, validName } from "@/features/auth/validation";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
 
-type RegistrationField = "name" | "email" | "password" | "confirm";
+type RegistrationField = "name" | "phone" | "email" | "password" | "confirm";
 
 function RequiredLabel({ children }: { children: string }) {
   return (
@@ -47,6 +48,7 @@ export default function RegisterScreen() {
   const { refresh } = useAuth();
 
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -55,6 +57,7 @@ export default function RegisterScreen() {
   const [busy, setBusy] = useState(false);
   const [focusedField, setFocusedField] = useState<RegistrationField | null>(null);
   const [nameTouched, setNameTouched] = useState(false);
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [confirmTouched, setConfirmTouched] = useState(false);
@@ -71,6 +74,10 @@ export default function RegisterScreen() {
   const nameError =
     nameTouched && !validName(name)
       ? "Vui lòng nhập họ và tên hợp lệ."
+      : null;
+  const phoneError =
+    phoneTouched && !isValidPhoneNumber(phone)
+      ? "Vui lòng nhập số điện thoại hợp lệ."
       : null;
   const emailError =
     emailTouched && !validEmail(email)
@@ -116,6 +123,11 @@ export default function RegisterScreen() {
       return;
     }
 
+    if (!isValidPhoneNumber(phone)) {
+      Alert.alert("Số điện thoại", "Vui lòng nhập số điện thoại hợp lệ.");
+      return;
+    }
+
     if (password.length < 6 || password !== confirm) {
       Alert.alert(
         "Kiểm tra mật khẩu",
@@ -157,7 +169,7 @@ export default function RegisterScreen() {
       }
 
       try {
-        await completeProfile(credential.user, name, role);
+        await completeProfile(credential.user, name, role, normalizePhoneNumber(phone));
       } catch (error) {
         logFailure("complete-profile", error);
         Alert.alert(
@@ -245,6 +257,36 @@ export default function RegisterScreen() {
               {nameError ? (
                 <Text style={styles.errorText}>{nameError}</Text>
               ) : null}
+            </View>
+
+            <View style={styles.field}>
+              <RequiredLabel>Số điện thoại</RequiredLabel>
+              <View style={inputFrameStyle("phone", Boolean(phoneError))}>
+                <TextInput
+                  style={styles.inputText}
+                  value={phone}
+                  onChangeText={setPhone}
+                  onFocus={() => setFocusedField("phone")}
+                  onBlur={() => {
+                    setFocusedField(null);
+                    setPhoneTouched(true);
+                  }}
+                  placeholder="0912 345 678"
+                  placeholderTextColor="#91A4AA"
+                  keyboardType="phone-pad"
+                  textContentType="telephoneNumber"
+                  autoComplete="tel"
+                  maxLength={20}
+                  accessibilityLabel="Số điện thoại"
+                />
+              </View>
+              {phoneError ? (
+                <Text style={styles.errorText}>{phoneError}</Text>
+              ) : (
+                <Text style={styles.hintText}>
+                  Số này sẽ được lưu trong hồ sơ để người thân có thể liên hệ.
+                </Text>
+              )}
             </View>
 
             <View style={styles.field}>
