@@ -196,54 +196,6 @@ test("caregiver, invite, and unknown collections remain denied", async () => {
 });
 
 
-const emergencyContactRef = (store, uid) => doc(store, "emergencyContacts", uid);
-const emergencyContactData = (uid, familyUid, connectionId, phoneNumber = "0912345678") => ({
-  ownerUid: uid,
-  contactUid: familyUid,
-  connectionId,
-  contactName: names[familyUid],
-  phoneNumber,
-  updatedAt: serverTimestamp(),
-});
-
-test("only the elderly owner can save an active connected family member as emergency contact", async () => {
-  await seedUsers();
-  await assertSucceeds(issue("f1", "ABCD2345"));
-  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
-
-  const senior = db("s1");
-  const reference = emergencyContactRef(senior, "s1");
-  const empty = await assertSucceeds(getDoc(reference));
-  if (empty.exists()) throw new Error("Expected no emergency contact before setup.");
-  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
-  const saved = await assertSucceeds(getDoc(reference));
-  assertEqual(saved.data().contactName, names.f1);
-  assertEqual(saved.data().phoneNumber, "0912345678");
-
-  await assertFails(getDoc(emergencyContactRef(db("f1"), "s1")));
-  await assertFails(getDoc(emergencyContactRef(db("s3"), "s1")));
-  await assertFails(setDoc(
-    emergencyContactRef(db("f1"), "s1"),
-    emergencyContactData("s1", "f1", "ABCD2345"),
-  ));
-});
-
-test("emergency contact rejects invalid numbers, unconnected relatives, and disconnected relationships", async () => {
-  await seedUsers();
-  await assertSucceeds(issue("f1", "ABCD2345"));
-  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
-
-  const senior = db("s1");
-  const reference = emergencyContactRef(senior, "s1");
-
-  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345", "call-me")));
-  await assertFails(setDoc(reference, emergencyContactData("s1", "f2", "EFGH6789")));
-  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
-
-  await assertSucceeds(disconnect("f1", "s1", "ABCD2345", "f1"));
-  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
-});
-
 const assertEqual = (actual, expected) => {
   if (actual !== expected) throw new Error("Expected " + expected + ", got " + actual);
 };
@@ -311,6 +263,54 @@ async function active(uid) {
   const snap = await assertSucceeds(getDocs(query(collection(store, "connections"), where(field, "==", uid))));
   return snap.docs.filter(d => d.data().status === "connected").map(d => d.id).sort().join(",");
 }
+
+const emergencyContactRef = (store, uid) => doc(store, "emergencyContacts", uid);
+const emergencyContactData = (uid, familyUid, connectionId, phoneNumber = "0912345678") => ({
+  ownerUid: uid,
+  contactUid: familyUid,
+  connectionId,
+  contactName: names[familyUid],
+  phoneNumber,
+  updatedAt: serverTimestamp(),
+});
+
+test("only the elderly owner can save an active connected family member as emergency contact", async () => {
+  await seedUsers();
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const senior = db("s1");
+  const reference = emergencyContactRef(senior, "s1");
+  const empty = await assertSucceeds(getDoc(reference));
+  if (empty.exists()) throw new Error("Expected no emergency contact before setup.");
+  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+  const saved = await assertSucceeds(getDoc(reference));
+  assertEqual(saved.data().contactName, names.f1);
+  assertEqual(saved.data().phoneNumber, "0912345678");
+
+  await assertFails(getDoc(emergencyContactRef(db("f1"), "s1")));
+  await assertFails(getDoc(emergencyContactRef(db("s3"), "s1")));
+  await assertFails(setDoc(
+    emergencyContactRef(db("f1"), "s1"),
+    emergencyContactData("s1", "f1", "ABCD2345"),
+  ));
+});
+
+test("emergency contact rejects invalid numbers, unconnected relatives, and disconnected relationships", async () => {
+  await seedUsers();
+  await assertSucceeds(issue("f1", "ABCD2345"));
+  await assertSucceeds(connect("f1", "s1", "ABCD2345"));
+
+  const senior = db("s1");
+  const reference = emergencyContactRef(senior, "s1");
+
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345", "call-me")));
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f2", "EFGH6789")));
+  await assertSucceeds(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+
+  await assertSucceeds(disconnect("f1", "s1", "ABCD2345", "f1"));
+  await assertFails(setDoc(reference, emergencyContactData("s1", "f1", "ABCD2345")));
+});
 
 test("family creates a code using actual client transaction reads; senior can preview, others cannot list", async () => {
   await seedUsers();

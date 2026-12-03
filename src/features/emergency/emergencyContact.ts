@@ -10,6 +10,8 @@ import {
 import { services } from "@/lib/firebase";
 import type { Profile } from "@/features/profile/profile";
 import type { ConnectionRecord } from "@/features/connection/connection";
+import { isValidEmergencyPhone, normalizeEmergencyPhone } from "./phone";
+export { isValidEmergencyPhone, normalizeEmergencyPhone } from "./phone";
 
 export type EmergencyContact = {
   ownerUid: string;
@@ -23,15 +25,6 @@ export type EmergencyContact = {
 function database() {
   if (!services) throw new Error("Firebase chưa sẵn sàng.");
   return services.db;
-}
-
-export function normalizeEmergencyPhone(value: string): string {
-  const compact = value.trim().replace(/[\s().-]/g, "");
-  return compact.startsWith("00") ? "+" + compact.slice(2) : compact;
-}
-
-export function isValidEmergencyPhone(value: string): boolean {
-  return /^\+?[0-9]{9,15}$/.test(normalizeEmergencyPhone(value));
 }
 
 function assertSenior(user: User, profile: Profile) {

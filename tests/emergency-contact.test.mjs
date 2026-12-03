@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   isValidEmergencyPhone,
   normalizeEmergencyPhone,
-} from "../src/features/emergency/emergencyContact.ts";
+} from "../src/features/emergency/phone.ts";
 
 test("normalizes common Vietnamese phone number formatting", () => {
   assert.equal(normalizeEmergencyPhone("0912 345 678"), "0912345678");
