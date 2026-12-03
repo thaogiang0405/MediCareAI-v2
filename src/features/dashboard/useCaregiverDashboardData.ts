@@ -44,7 +44,7 @@ export function useCaregiverDashboardData(uid: string) {
   useEffect(() => {
     if (connections === null || connections.length === 0) return;
     let active = true;
-    const stops: Array<() => void> = [];
+    const stops: (() => void)[] = [];
 
     for (const connection of connections) {
       let medications: ScheduleMedication[] | null = null;
