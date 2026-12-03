@@ -16,6 +16,7 @@ import { colors } from "@/theme";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { completeProfile } from "@/features/profile/profile";
 import { validName, authError, type Role } from "@/features/auth/validation";
+import { isValidPhoneNumber, normalizePhoneNumber } from "@/features/profile/phone";
 
 type RoleCardProps = {
   role: Role;
@@ -101,6 +102,7 @@ function RoleCard({
 export default function Complete() {
   const { user, refresh, logout } = useAuth();
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [role, setRole] = useState<Role | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -112,8 +114,8 @@ export default function Complete() {
   async function submit() {
     if (lock.current || !user) return;
 
-    if (!validName(name) || !role) {
-      Alert.alert("Hồ sơ", "Vui lòng nhập họ tên và chọn vai trò.");
+    if (!validName(name) || !role || !isValidPhoneNumber(phone)) {
+      Alert.alert("Hồ sơ", "Vui lòng nhập họ tên, số điện thoại hợp lệ và chọn vai trò.");
       return;
     }
 
@@ -121,7 +123,7 @@ export default function Complete() {
     setBusy(true);
 
     try {
-      await completeProfile(user, name, role);
+      await completeProfile(user, name, role, normalizePhoneNumber(phone));
       await refresh();
     } catch (e) {
       Alert.alert("Hồ sơ", authError(e));
@@ -178,6 +180,24 @@ export default function Complete() {
                 placeholderTextColor={colors.muted}
                 maxLength={120}
               />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Số điện thoại</Text>
+              <TextInput
+                style={[styles.input, narrow && styles.inputNarrow]}
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="0912 345 678"
+                placeholderTextColor={colors.muted}
+                keyboardType="phone-pad"
+                textContentType="telephoneNumber"
+                autoComplete="tel"
+                maxLength={20}
+              />
+              <Text style={styles.description}>
+                Số điện thoại được lưu trong hồ sơ để người thân có thể liên hệ.
+              </Text>
             </View>
 
             <View style={styles.roleSection}>

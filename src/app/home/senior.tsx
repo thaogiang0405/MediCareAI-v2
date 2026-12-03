@@ -185,7 +185,7 @@ function EmergencyCallCard({
       if (!savedContact) {
         Alert.alert(
           "Chưa thiết lập liên hệ",
-          "Vui lòng chọn người thân và nhập số điện thoại trước khi sử dụng nút khẩn cấp.",
+          "Vui lòng chọn người thân đang kết nối và nhờ họ bổ sung số điện thoại trong mục Hồ sơ trước khi sử dụng nút khẩn cấp.",
           [
             { text: "Để sau", style: "cancel" },
             { text: "Thiết lập", onPress: onConfigure },

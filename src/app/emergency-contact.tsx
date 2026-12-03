@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { ChevronLeft, Check, Circle, Phone, ShieldCheck } from "lucide-react-native";
@@ -19,7 +18,7 @@ import {
   type ConnectionRecord,
 } from "@/features/connection/connection";
 import {
-  isValidEmergencyPhone,
+  getConnectedFamilyPhone,
   saveEmergencyContact,
   watchEmergencyContact,
   type EmergencyContact,
@@ -32,7 +31,9 @@ export default function EmergencyContactScreen() {
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(null);
   const [contact, setContact] = useState<EmergencyContact | null>(null);
   const [selectedConnectionId, setSelectedConnectionId] = useState("");
-  const [phone, setPhone] = useState("");
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [phoneLoading, setPhoneLoading] = useState(false);
+  const [phoneError, setPhoneError] = useState("");
   const [connectionError, setConnectionError] = useState("");
   const [contactError, setContactError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -65,10 +66,8 @@ export default function EmergencyContactScreen() {
         setContactError("");
         if (value) {
           setSelectedConnectionId(value.connectionId);
-          setPhone(value.phoneNumber);
         } else {
           setSelectedConnectionId("");
-          setPhone("");
         }
       },
       error => {
@@ -90,6 +89,46 @@ export default function EmergencyContactScreen() {
     item => item.id === selectedConnectionId && item.status === "connected",
   ) ?? null;
 
+  useEffect(() => {
+    if (!user || !profile || profile.role !== "senior" || !selectedConnection) {
+      setSelectedPhone(null);
+      setPhoneError("");
+      setPhoneLoading(false);
+      return;
+    }
+
+    let active = true;
+    setSelectedPhone(null);
+    setPhoneError("");
+    setPhoneLoading(true);
+
+    void getConnectedFamilyPhone(user, profile, selectedConnection)
+      .then(phoneNumber => {
+        if (!active) return;
+        setSelectedPhone(phoneNumber);
+        if (!phoneNumber) {
+          setPhoneError(
+            "Người thân chưa cập nhật số điện thoại hợp lệ trong Hồ sơ. Vui lòng nhờ họ mở Hồ sơ và bổ sung số điện thoại.",
+          );
+        }
+      })
+      .catch(error => {
+        if (!active) return;
+        setPhoneError(
+          error instanceof Error
+            ? error.message
+            : "Chưa kiểm tra được số điện thoại trong hồ sơ người thân.",
+        );
+      })
+      .finally(() => {
+        if (active) setPhoneLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user, profile, selectedConnection, retry]);
+
   async function save() {
     if (!user || !profile || profile.role !== "senior") {
       Alert.alert("Phiên đăng nhập", "Vui lòng đăng nhập lại để lưu liên hệ khẩn cấp.");
@@ -99,15 +138,15 @@ export default function EmergencyContactScreen() {
       Alert.alert("Chọn người thân", "Vui lòng chọn một người thân đang kết nối.");
       return;
     }
-    if (!isValidEmergencyPhone(phone)) {
-      Alert.alert("Số điện thoại", "Vui lòng nhập số điện thoại hợp lệ.");
+    if (!selectedPhone) {
+      Alert.alert("Thiếu số điện thoại", "Người thân cần bổ sung số điện thoại trong mục Hồ sơ trước khi được chọn làm liên hệ khẩn cấp.");
       return;
     }
     if (saving) return;
 
     setSaving(true);
     try {
-      await saveEmergencyContact(user, profile, selectedConnection, phone);
+      await saveEmergencyContact(user, profile, selectedConnection);
       Alert.alert(
         "Đã lưu liên hệ",
         "Đã chọn " + selectedConnection.familyDisplayName + " làm người nhận cuộc gọi khẩn cấp.",
@@ -199,7 +238,6 @@ export default function EmergencyContactScreen() {
                     onPress={() => {
                       if (selectedConnectionId !== item.id) {
                         setSelectedConnectionId(item.id);
-                        setPhone("");
                       }
                     }}
                     style={({ pressed }) => [
@@ -231,25 +269,21 @@ export default function EmergencyContactScreen() {
 
         {selectedConnection && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>2. Số điện thoại người thân</Text>
-            <View style={styles.phoneInputRow}>
+            <Text style={styles.sectionTitle}>2. Số điện thoại trong hồ sơ</Text>
+            <View style={styles.phoneValueRow}>
               <Phone size={24} color={colors.primary} />
-              <TextInput
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="Ví dụ: 0912 345 678"
-                placeholderTextColor="#91A4AA"
-                keyboardType="phone-pad"
-                textContentType="telephoneNumber"
-                autoComplete="tel"
-                maxLength={20}
-                style={styles.phoneInput}
-                accessibilityLabel="Số điện thoại người thân"
-              />
+              <Text style={styles.phoneValueText}>
+                {phoneLoading ? "Đang kiểm tra..." : selectedPhone ?? "Chưa cập nhật"}
+              </Text>
             </View>
             <Text style={styles.hint}>
-              Nhập số đã xác nhận với người thân. Số này sẽ được dùng khi nhấn giữ nút khẩn cấp.
+              Số điện thoại được lấy trực tiếp từ Hồ sơ của người thân, không cần nhập lại ở đây.
             </Text>
+            {!!phoneError && (
+              <View style={styles.warningBox}>
+                <Text style={styles.warningText}>{phoneError}</Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -267,7 +301,7 @@ export default function EmergencyContactScreen() {
           </View>
         )}
 
-        {selectedConnection && (
+        {selectedConnection && selectedPhone && !phoneLoading && (
           <Pressable
             accessibilityRole="button"
             disabled={saving}
@@ -290,7 +324,7 @@ export default function EmergencyContactScreen() {
         )}
 
         <Text style={styles.footerNote}>
-          Khi nhấn giữ đủ 2 giây, MediCare AI sẽ mở trình gọi điện với số đã lưu. Ông/bà vẫn xác nhận cuộc gọi trên điện thoại.
+          Khi nhấn giữ đủ 2 giây, MediCare AI sẽ lấy số mới nhất từ Hồ sơ của người thân và mở trình gọi điện. Ông/bà vẫn xác nhận cuộc gọi trên điện thoại.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -409,7 +443,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 21,
   },
-  phoneInputRow: {
+  phoneValueRow: {
     minHeight: 66,
     flexDirection: "row",
     alignItems: "center",
@@ -420,12 +454,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: colors.surface,
   },
-  phoneInput: {
+  phoneValueText: {
     flex: 1,
-    minHeight: 62,
     color: colors.text,
-    fontSize: 21,
-    fontWeight: "700",
+    fontSize: 19,
+    lineHeight: 26,
+    fontWeight: "800",
   },
   hint: {
     color: colors.muted,

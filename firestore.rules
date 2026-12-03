@@ -9,6 +9,10 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function hasValidPhoneNumber(value) {
+      return value is string && value.matches('^\\+?[0-9]{9,15}$');
+    }
+
     function hasExactUserProfileFields(data) {
       return data.keys().hasAll([
           'uid',
@@ -30,7 +34,8 @@ service cloud.firestore {
           'timeZone',
           'onboardingCompleted',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'phoneNumber'
         ]);
     }
 
@@ -62,6 +67,7 @@ service cloud.firestore {
         && data.locale == 'vi'
         && data.timeZone == 'Asia/Ho_Chi_Minh'
         && data.onboardingCompleted is bool
+        && (!data.keys().hasAny(['phoneNumber']) || hasValidPhoneNumber(data.phoneNumber))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -70,6 +76,8 @@ service cloud.firestore {
       return ownsUser(uid)
         && hasValidUserProfileSchema(request.resource.data)
         && request.resource.data.uid == uid
+        && request.resource.data.keys().hasAll(['phoneNumber'])
+        && hasValidPhoneNumber(request.resource.data.phoneNumber)
         && request.resource.data.onboardingCompleted == true
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -88,6 +96,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName',
+          'phoneNumber',
           'locale',
           'timeZone',
           'updatedAt'
@@ -107,6 +116,16 @@ service cloud.firestore {
 
     function hasValidElderlyProfile(uid) {
       return ownsUser(uid) && hasValidElderlyProfileData(uid);
+    }
+
+
+    function hasActiveConnectionWith(uid) {
+      return signedIn() && (
+        (exists(/databases/$(database)/documents/connectionPairs/$(uid)/seniors/$(request.auth.uid))
+          && get(/databases/$(database)/documents/connectionPairs/$(uid)/seniors/$(request.auth.uid)).data.status == 'connected')
+        || (exists(/databases/$(database)/documents/connectionPairs/$(request.auth.uid)/seniors/$(uid))
+          && get(/databases/$(database)/documents/connectionPairs/$(request.auth.uid)/seniors/$(uid)).data.status == 'connected')
+      );
     }
 
     function hasExactMedicationFields(data) {
@@ -1189,20 +1208,26 @@ service cloud.firestore {
 
     function hasActiveEmergencyConnection(uid, data) {
       let connection = get(/databases/$(database)/documents/connections/$(data.connectionId)).data;
+      let familyProfile = get(/databases/$(database)/documents/users/$(data.contactUid)).data;
       return connection is map
         && connection.status == 'connected'
         && connection.familyUid == data.contactUid
         && connection.seniorUid == uid
-        && connection.familyDisplayName == data.contactName;
+        && connection.familyDisplayName == data.contactName
+        && familyProfile is map
+        && familyProfile.uid == data.contactUid
+        && familyProfile.primaryRole == 'caregiver'
+        && familyProfile.displayName == data.contactName
+        && hasValidPhoneNumber(familyProfile.phoneNumber);
     }
 
     function hasValidEmergencyContact(uid, data) {
       return hasValidElderlyProfile(uid)
         && data.keys().hasAll([
-          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'phoneNumber', 'updatedAt'
+          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'phoneNumber', 'updatedAt'
+          'ownerUid', 'contactUid', 'connectionId', 'contactName', 'updatedAt'
         ])
         && data.ownerUid == uid
         && data.contactUid is string
@@ -1211,8 +1236,6 @@ service cloud.firestore {
         && data.contactName is string
         && data.contactName.size() >= 2
         && data.contactName.size() <= 120
-        && data.phoneNumber is string
-        && data.phoneNumber.matches('^\\+?[0-9]{9,15}$')
         && data.updatedAt == request.time
         && hasActiveEmergencyConnection(uid, data);
     }
@@ -1220,7 +1243,7 @@ service cloud.firestore {
     // Migration 2.3 profile surface. `get` deliberately
     // excludes collection queries so users cannot enumerate other profiles.
     match /users/{uid} {
-      allow get: if ownsUser(uid);
+      allow get: if ownsUser(uid) || hasActiveConnectionWith(uid);
       allow list: if false;
       allow create: if isValidInitialUserProfile(uid);
       allow update: if isValidUserProfileUpdate(uid);
