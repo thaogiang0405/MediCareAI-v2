@@ -141,7 +141,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
   const meterDiagnostics=useRef({samples:0,missing:0,min:Number.POSITIVE_INFINITY,max:Number.NEGATIVE_INFINITY,speechSamples:0,silenceSamples:0,nextLogAt:1000});
   const speechEndpoint=useRef(createSpeechEndpointDetector());
   const callTurnStartedAt=useRef<number|null>(null);
-  const startingRecordingRef=useRef(false),recordingTransitionRef=useRef(false);
+  const startingRecordingRef=useRef(false);
   const recordingTimer=useRef<ReturnType<typeof setTimeout>|null>(null),meterTimer=useRef<ReturnType<typeof setInterval>|null>(null),callRestartTimer=useRef<ReturnType<typeof setTimeout>|null>(null),voiceController=useRef<AbortController|null>(null);
   useEffect(()=>{void loadVietnameseVoice();},[loadVietnameseVoice]);
   const discardVoice=useCallback(async()=>{
@@ -167,7 +167,7 @@ function Chat({profile,scope,newChatRef,onConnectionStatus}:{profile:Profile;sco
     await startRecording(true);
   }
   async function startRecording(forCall=false){
-    if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||recordingTransitionRef.current||(forCall&&!callActiveRef.current))return;
+    if(lock.current||transcribingRef.current||recordingRef.current||startingRecordingRef.current||(forCall&&!callActiveRef.current))return;
     const setup=getVoiceSetupError();
     if(setup){setError(setup);if(forCall){callActiveRef.current=false;setCallActive(false);setCallPhase("idle");}return;}
     startingRecordingRef.current=true;
