@@ -55,8 +55,7 @@ async function readPhoneForActiveConnection(
   const familyProfile = familyProfileSnapshot.data();
   if (
     familyProfile.uid !== familyUid ||
-    familyProfile.primaryRole !== "caregiver" ||
-    familyProfile.displayName !== familyDisplayName
+    familyProfile.primaryRole !== "caregiver"
   ) return null;
 
   const phoneNumber =

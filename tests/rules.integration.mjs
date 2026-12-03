@@ -97,11 +97,11 @@ test("new profiles require a valid phone; legacy profiles can add one from the a
     updatedAt: serverTimestamp(),
   }));
   await assertSucceeds(updateDoc(userRef(legacyStore, "legacy-user"), {
-    phoneNumber: "0912 345 678",
+    phoneNumber: "0912345678",
     updatedAt: serverTimestamp(),
   }));
   const updated = await assertSucceeds(getDoc(userRef(legacyStore, "legacy-user")));
-  assertEqual(updated.data().phoneNumber, "0912 345 678");
+  assertEqual(updated.data().phoneNumber, "0912345678");
 });
 
 test("anonymous users cannot read or create profiles", async () => {

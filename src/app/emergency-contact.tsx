@@ -66,8 +66,14 @@ export default function EmergencyContactScreen() {
         setContactError("");
         if (value) {
           setSelectedConnectionId(value.connectionId);
+          setSelectedPhone(null);
+          setPhoneError("");
+          setPhoneLoading(true);
         } else {
           setSelectedConnectionId("");
+          setSelectedPhone(null);
+          setPhoneError("");
+          setPhoneLoading(false);
         }
       },
       error => {
@@ -83,25 +89,14 @@ export default function EmergencyContactScreen() {
 
 
 
-  if (!user || !profile || profile.role !== "senior") return null;
-
   const selectedConnection = connections?.find(
     item => item.id === selectedConnectionId && item.status === "connected",
   ) ?? null;
 
   useEffect(() => {
-    if (!user || !profile || profile.role !== "senior" || !selectedConnection) {
-      setSelectedPhone(null);
-      setPhoneError("");
-      setPhoneLoading(false);
-      return;
-    }
+    if (!user || !profile || profile.role !== "senior" || !selectedConnection) return;
 
     let active = true;
-    setSelectedPhone(null);
-    setPhoneError("");
-    setPhoneLoading(true);
-
     void getConnectedFamilyPhone(user, profile, selectedConnection)
       .then(phoneNumber => {
         if (!active) return;
@@ -110,6 +105,8 @@ export default function EmergencyContactScreen() {
           setPhoneError(
             "Người thân chưa cập nhật số điện thoại hợp lệ trong Hồ sơ. Vui lòng nhờ họ mở Hồ sơ và bổ sung số điện thoại.",
           );
+        } else {
+          setPhoneError("");
         }
       })
       .catch(error => {
@@ -119,6 +116,7 @@ export default function EmergencyContactScreen() {
             ? error.message
             : "Chưa kiểm tra được số điện thoại trong hồ sơ người thân.",
         );
+        setSelectedPhone(null);
       })
       .finally(() => {
         if (active) setPhoneLoading(false);
@@ -128,6 +126,8 @@ export default function EmergencyContactScreen() {
       active = false;
     };
   }, [user, profile, selectedConnection, retry]);
+
+  if (!user || !profile || profile.role !== "senior") return null;
 
   async function save() {
     if (!user || !profile || profile.role !== "senior") {
@@ -238,6 +238,9 @@ export default function EmergencyContactScreen() {
                     onPress={() => {
                       if (selectedConnectionId !== item.id) {
                         setSelectedConnectionId(item.id);
+                        setSelectedPhone(null);
+                        setPhoneError("");
+                        setPhoneLoading(true);
                       }
                     }}
                     style={({ pressed }) => [

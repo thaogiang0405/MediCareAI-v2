@@ -1217,7 +1217,6 @@ service cloud.firestore {
         && familyProfile is map
         && familyProfile.uid == data.contactUid
         && familyProfile.primaryRole == 'caregiver'
-        && familyProfile.displayName == data.contactName
         && hasValidPhoneNumber(familyProfile.phoneNumber);
     }
 
