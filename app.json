@@ -8,7 +8,10 @@
     "scheme": "medicareai",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.thaogiang.medicareai"
+      "bundleIdentifier": "com.thaogiang.medicareai",
+      "infoPlist": {
+        "NSAlarmKitUsageDescription": "MediCare AI dùng báo thức để nhắc bạn uống thuốc theo lịch, kể cả khi iPhone đang khóa. Dừng chuông không đồng nghĩa với xác nhận đã uống thuốc."
+      }
     },
     "plugins": [
       "expo-router",
