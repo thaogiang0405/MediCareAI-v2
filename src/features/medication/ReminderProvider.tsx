@@ -203,10 +203,14 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!valid()) return;
-      if (next) await exactAlarmPermission(true).catch(() => false);
       if (!next) await reconcileMedicationReminders(uid, []);
       await AsyncStorage.setItem(prefKey(uid), String(next));
       if (valid()) { setPref(current => current?.uid === uid ? { ...current, enabled: next } : current); setForeground(value => value + 1); }
+      // On Android a system-settings permission change can restart the app;
+      // never block saving the user's reminder preference on its Promise.
+      if (next) void exactAlarmPermission(true).then(() => {
+        if (valid()) setForeground(value => value + 1);
+      }).catch(() => {});
     } catch { report("Không thể thay đổi nhắc nhở. Vui lòng thử lại."); }
     finally { lock.current = false; setBusy(false); }
   }
