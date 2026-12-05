@@ -76,6 +76,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   const confirmed=useMemo(()=>new Map((logs??[]).filter(l=>l.scheduledDate===date).map(l=>[l.id,l])),[logs,date]);
   const count=doses.filter(d=>confirmed.has(d.id)).length;
   const overdue=doses.filter(d=>!confirmed.has(d.id)&&doseStatus(d,false,now)==="Quá giờ — chưa xác nhận").length;
+  const dueNow=doses.filter(d=>!confirmed.has(d.id)&&doseStatus(d,false,now)==="Đến giờ uống").length;
   const ready=logs!==null&&(past||medications!==null);
   const history=(logs??[]).filter(log=>past||!doses.some(d=>d.id===log.id));
   const stopSpeech=useCallback(()=>{speechVersion.current++;void Speech.stop().catch(()=>{});setSpeaking(false);},[]);
@@ -101,6 +102,15 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         Speech.speak(chunks[index],{language:"vi-VN",voice:voice.identifier,rate:0.87,onDone:()=>next(index+1),onStopped:finish,onError:()=>{finish();if(mounted.current&&ticket===speechVersion.current)Alert.alert("Giọng nói","Kiểm tra âm lượng và chế độ im lặng.");}});
       };next(0);
     }catch{if(ticket===speechVersion.current&&mounted.current){setSpeaking(false);Alert.alert("Giọng nói","Không thể đọc lịch trên thiết bị này.");}}
+  }
+  function snooze(dose:Dose){
+    if(actionLock.current||!reminders.enabled)return;
+    actionLock.current=true;setBusy(true);
+    void reminders.snoozeDose(dose).then(()=>{
+      if(mounted.current)Alert.alert("Đã hoãn nhắc thuốc","Ứng dụng sẽ nhắc lại sau 10 phút nếu còn trong khung giờ 60 phút. Thuốc chưa được xác nhận đã uống.");
+    }).catch(()=>{
+      if(mounted.current)Alert.alert("Không thể hoãn","Vui lòng tải lại lịch hoặc kiểm tra cài đặt nhắc nhở.");
+    }).finally(()=>{actionLock.current=false;if(mounted.current)setBusy(false);});
   }
   function confirm(dose:Dose){
     if(!ready||date!==today||confirmed.has(dose.id)||actionLock.current)return;
@@ -129,6 +139,10 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
     {!ready&&(medicationError||logError)?<View style={s.card}><Text style={s.error}>Chưa tải được dữ liệu từ máy chủ. Không hiển thị trạng thái chưa xác minh.</Text><Action label="Thử lại" onPress={()=>setRetry(v=>v+1)}/></View>:!ready?<View style={s.card}><ActivityIndicator color={colors.primary}/><Text style={s.muted}>Đang tải lịch...</Text></View>:<>
       {past?<View style={s.card}><Text style={s.title}>Nhật ký thực tế · {logs?.length??0} bản ghi</Text><Text style={s.muted}>Không tái tạo lịch cũ từ thuốc hiện tại; chưa thể tính số liều thiếu trong quá khứ.</Text></View>:<>
         <View style={[s.card,s.stats]}>{[[doses.length,"Tổng liều"],[count,"Đã uống"],[overdue,"Quá giờ chưa xác nhận"]].map(([n,label])=><View key={label} style={s.metric}><Text style={s.number}>{n}</Text><Text style={s.metricLabel}>{label}</Text></View>)}</View>
+        {!family&&date===today&&dueNow>0&&<View style={s.dueWarning}>
+          <Text style={s.dueTitle}>Có {dueNow} liều thuốc đến giờ nhưng chưa xác nhận</Text>
+          <Text style={s.dueCopy}>Hãy chỉ xác nhận khi thuốc thực tế đã uống. Bạn có thể hoãn nhắc 10 phút.</Text>
+        </View>}
         {incomplete>0&&<Text style={s.warning}>{incomplete} thuốc đang dùng chưa đủ thông tin lịch hoặc liều lượng hợp lệ. Cập nhật thuốc theo chỉ định chuyên môn.</Text>}
         {!family&&date===today&&<Action primary label={speaking?"■  Dừng đọc":"▷  Đọc lịch hôm nay"} onPress={()=>void speak()}/>}
         {doses.length===0&&<View style={s.card}><Text style={s.title}>Không có liều trong lịch ngày này</Text><Text style={s.muted}>Lịch chỉ lấy từ thuốc đang sử dụng, đủ thông tin và đúng thời gian.</Text></View>}
@@ -146,7 +160,10 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
               </View>
               <Text style={s.dosage}>Liều dùng: {log?.dosage??m.dosage} {log?.dosageUnit??m.dosageUnit}</Text>
               {!log&&!!m.directionsText&&<><Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===dose.id}} onPress={()=>setExpanded(v=>v===dose.id?null:dose.id)} style={s.detailButton}><Text style={s.buttonText}>{expanded===dose.id?"Ẩn hướng dẫn":"Xem hướng dẫn sử dụng"}</Text></Pressable>{expanded===dose.id&&<Text style={s.muted}>{m.directionsText}</Text>}</>}
-              {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&(status==="Đến giờ uống"||status==="Quá giờ — chưa xác nhận")&&<Action primary disabled={busy} label={busy?"Đang ghi nhận...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>}
+              {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&(status==="Đến giờ uống"||status==="Quá giờ — chưa xác nhận")&&<>
+                <Action primary disabled={busy} label={busy?"Đang xử lý...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>
+                {!family&&status==="Đến giờ uống"&&reminders.enabled&&<Action disabled={busy} label="◷  Nhắc lại sau 10 phút" onPress={()=>snooze(dose)}/>}
+              </>}
             </View>
           </View>;
         })}
@@ -166,7 +183,11 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         </View>
         <Switch accessibilityLabel="Bật hoặc tắt nhắc uống thuốc" value={reminders.enabled} disabled={reminders.busy||!reminders.supported} onValueChange={()=>void reminders.toggle()} trackColor={{true:colors.primary}}/>
       </View>
-      <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Nội dung màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
+      <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Mặc định nội dung trên màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
+      <View style={s.row}>
+        <Text style={[s.muted,s.flex]}>Hiện tên thuốc và liều dùng trong thông báo (có thể xuất hiện trên màn hình khóa)</Text>
+        <Switch accessibilityLabel="Hiển thị chi tiết thuốc trong thông báo" value={reminders.showDetails} disabled={reminders.busy} onValueChange={()=>void reminders.toggleDetails()} trackColor={{true:colors.primary}}/>
+      </View>
       {reminders.enabled&&reminders.lastSyncedAt!==null&&<Text style={s.syncTime}>Đồng bộ gần nhất: {new Date(reminders.lastSyncedAt).toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})}</Text>}
       <Text style={s.muted}>Thông báo chỉ hỗ trợ nhắc lịch, không thay thế người chăm sóc hoặc chỉ định của nhân viên y tế.</Text>
     </View>}
@@ -186,6 +207,9 @@ const s=StyleSheet.create({
   status:{maxWidth:"48%",fontSize:12,fontWeight:"800",textAlign:"center",paddingVertical:6,paddingHorizontal:9,borderRadius:8,overflow:"hidden"},
   green:{backgroundColor:"#E7F5EB",color:"#20613A"},neutral:{backgroundColor:"#F0F2F4",color:"#59636E"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},red:{backgroundColor:"#FCE8E6",color:"#A3342B"},
   reminderMessage:{color:colors.text,fontSize:14,lineHeight:20},syncTime:{color:colors.primaryDark,fontSize:13,fontWeight:"700"},
+  dueWarning:{padding:16,backgroundColor:"#FFF0DA",borderWidth:1,borderColor:"#DAA34B",borderRadius:14,gap:6},
+  dueTitle:{fontSize:18,lineHeight:25,fontWeight:"800",color:"#75430B"},
+  dueCopy:{fontSize:16,lineHeight:23,color:"#75430B"},
   warning:{color:colors.warning,fontSize:14,lineHeight:20,padding:4},error:{color:"#A3342B",fontSize:15,lineHeight:21},
   detailButton:{minHeight:44,justifyContent:"center",alignSelf:"flex-start"},history:{borderTopWidth:1,borderColor:colors.border,paddingTop:10,gap:5},
 });
