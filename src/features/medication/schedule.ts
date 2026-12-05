@@ -110,3 +110,54 @@ export function spokenSchedule(date: string, doses: readonly Dose[], confirmed: 
   return ["Ngày " + day + ". Có " + doses.length + " liều thuốc trong lịch. "
     + (doses.length - doses.filter(d => confirmed.has(d.id)).length) + " liều chưa xác nhận.", ...parts].join(" ");
 }
+
+
+// Notification delivery is owned by the OS; this pure planner only calculates future
+// requests. Each occurrence uses the existing immutable scheduled-dose identity.
+export const REMINDER_REPEAT_MS = 3 * 60 * 1000;
+export const REMINDER_WINDOW_MS = 60 * 60 * 1000;
+export const MAX_PENDING_MEDICATION_NOTIFICATIONS = 60; // below iOS 64-request limit
+export type ReminderEvent = { dose: Dose; at: number; attempt: number };
+
+// Prioritize one upcoming notification per dose before allocating extra reminders.
+// This provides bounded, independent reminders without exhausting the iOS queue.
+export function repeatedReminderPlan(
+  medications: readonly ScheduleMedication[],
+  confirmedIds: ReadonlySet<string>,
+  snoozedUntil: Readonly<Record<string, number>> = {},
+  now = Date.now(),
+  limit = MAX_PENDING_MEDICATION_NOTIFICATIONS,
+): ReminderEvent[] {
+  if (!Number.isFinite(now) || !Number.isInteger(limit) || limit <= 0) return [];
+  const today = vietnamDate(now);
+  const doses = Array.from({ length: 7 }, (_, day) =>
+    buildDoses(medications, shiftDate(today, day)),
+  ).flat()
+    .filter(d => !confirmedIds.has(d.id) && d.at + REMINDER_WINDOW_MS > now)
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .slice(0, Math.min(48, limit));
+  const first: ReminderEvent[] = [];
+  const remaining: ReminderEvent[] = [];
+  for (const dose of doses) {
+    const end = dose.at + REMINDER_WINDOW_MS;
+    const snooze = snoozedUntil[dose.id];
+    // A snooze restarts the 3-minute cadence at the chosen resume time,
+    // but it never extends the original 60-minute deadline.
+    const start = Number.isFinite(snooze) && snooze > now
+      ? Math.max(dose.at, snooze)
+      : dose.at;
+    let added = false;
+    for (let attempt = 0; start + attempt * REMINDER_REPEAT_MS < end; attempt++) {
+      const at = start + attempt * REMINDER_REPEAT_MS;
+      if (at <= now + 1000) continue;
+      const event = { dose, at, attempt };
+      (added ? remaining : first).push(event);
+      added = true;
+    }
+  }
+  first.sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+  remaining.sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+  return [...first, ...remaining].slice(0, limit).sort(
+    (a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id),
+  );
+}
