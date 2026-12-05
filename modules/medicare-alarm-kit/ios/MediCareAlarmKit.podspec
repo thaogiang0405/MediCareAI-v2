@@ -14,5 +14,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency       'ExpoModulesCore'
   s.source_files     = '*.swift'
+  # The framework is newer than the app's fallback iOS deployment target.
+  s.weak_frameworks  = 'AlarmKit'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end
