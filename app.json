@@ -19,7 +19,14 @@
           "enableBackgroundRecording": false
         }
       ],
-      "expo-notifications"
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/sounds/caregiver-alert.wav"
+          ]
+        }
+      ]
     ],
     "android": {
       "permissions": [
