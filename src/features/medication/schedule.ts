@@ -117,7 +117,29 @@ export function spokenSchedule(date: string, doses: readonly Dose[], confirmed: 
 export const REMINDER_REPEAT_MS = 3 * 60 * 1000;
 export const REMINDER_WINDOW_MS = 60 * 60 * 1000;
 export const MAX_PENDING_MEDICATION_NOTIFICATIONS = 60; // below iOS 64-request limit
+
+// Explicit opt-in for test builds only. Never silently accelerate a normal
+// medication schedule. Expo inlines these static EXPO_PUBLIC_* references.
+export const REMINDER_TEST_MODE =
+  process.env.EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE === "true"
+  && (process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging"
+    || process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator");
+export type ReminderTiming = {
+  intervalMs: number;
+  attempts: number;
+  escalationDelayMs: number | null;
+};
+export const PRODUCTION_REMINDER_TIMING: ReminderTiming = {
+  intervalMs: REMINDER_REPEAT_MS, attempts: 20, escalationDelayMs: null,
+};
+export const TEST_REMINDER_TIMING: ReminderTiming = {
+  intervalMs: 10_000, attempts: 5, escalationDelayMs: 50_000,
+};
+export function reminderTiming(testMode = REMINDER_TEST_MODE): ReminderTiming {
+  return testMode ? TEST_REMINDER_TIMING : PRODUCTION_REMINDER_TIMING;
+}
 export type ReminderEvent = { dose: Dose; at: number; attempt: number };
+export type CaregiverEscalation = { dose: Dose; at: number };
 
 // Prioritize one upcoming notification per dose before allocating extra reminders.
 // This provides bounded, independent reminders without exhausting the iOS queue.
@@ -127,6 +149,7 @@ export function repeatedReminderPlan(
   snoozedUntil: Readonly<Record<string, number>> = {},
   now = Date.now(),
   limit = MAX_PENDING_MEDICATION_NOTIFICATIONS,
+  timing: ReminderTiming = reminderTiming(),
 ): ReminderEvent[] {
   if (!Number.isFinite(now) || !Number.isInteger(limit) || limit <= 0) return [];
   const today = vietnamDate(now);
@@ -150,8 +173,8 @@ export function repeatedReminderPlan(
       ? Math.max(dose.at, snooze)
       : dose.at;
     let added = false;
-    for (let attempt = 0; start + attempt * REMINDER_REPEAT_MS < end; attempt++) {
-      const at = start + attempt * REMINDER_REPEAT_MS;
+    for (let attempt = 0; attempt < timing.attempts && start + attempt * timing.intervalMs < end; attempt++) {
+      const at = start + attempt * timing.intervalMs;
       if (at <= now + 1000) continue;
       const event = { dose, at, attempt };
       (added ? remaining : first).push(event);
@@ -163,4 +186,22 @@ export function repeatedReminderPlan(
   return [...first, ...remaining].slice(0, limit).sort(
     (a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id),
   );
+}
+
+// A caregiver alert is based on five *scheduled* local reminders; devices do
+// not provide proof that five banners were actually delivered or read. It is
+// intentionally independent of client-only senior snooze state.
+export function caregiverEscalationPlan(
+  medications: readonly ScheduleMedication[],
+  confirmedIds: ReadonlySet<string>,
+  now = Date.now(),
+  timing: ReminderTiming = reminderTiming(),
+): CaregiverEscalation[] {
+  if (timing.escalationDelayMs === null) return [];
+  const today = vietnamDate(now);
+  return buildDoses(medications, today)
+    .filter(dose => !confirmedIds.has(dose.id)
+      && dose.at + timing.escalationDelayMs < doseTime(shiftDate(dose.date, 1), "00:00"))
+    .map(dose => ({ dose, at: dose.at + timing.escalationDelayMs }))
+    .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
 }
