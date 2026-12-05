@@ -155,10 +155,18 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
             return;
           }
         } catch {
-          giveFeedback("Báo thức hệ thống chưa đặt được. Thử mở lại ứng dụng hoặc kiểm tra quyền AlarmKit.");
+          giveFeedback("Báo thức hệ thống chưa đặt được. Hãy kiểm tra quyền AlarmKit.");
         }
-        // If AlarmKit is unavailable/denied, retain notifications as fallback.
-        // Never imply an alarm was scheduled when native authorization failed.
+        // Native scheduling may have partially succeeded. Always remove any
+        // native alarms before enabling local-notification fallback, otherwise
+        // the same scheduled dose could ring twice with conflicting UI.
+        try { await clearAlarmKit(); }
+        catch {
+          giveFeedback("Chưa kiểm tra được hết báo thức iPhone. Không tạo thông báo trùng; vui lòng mở lại ứng dụng.");
+          return;
+        }
+        // If unavailable/denied, notification fallback remains explicitly
+        // opt-in and never claims an AlarmKit alarm was scheduled.
       } else {
         // Explicitly switching back to notifications removes native alarms.
         try { await clearAlarmKit(); }
