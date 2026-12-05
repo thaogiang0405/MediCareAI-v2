@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import type { ReminderEvent } from "./schedule";
+import { REMINDER_TEST_MODE, type ReminderEvent } from "./schedule";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
@@ -99,7 +99,9 @@ export async function notificationPermission(ask = false): Promise<boolean> {
   }
   await Notifications.setNotificationCategoryAsync(category, [
     { identifier: REMINDER_ACTION_TAKEN, buttonTitle: "Đã uống thuốc", options: { opensAppToForeground: true } },
-    { identifier: REMINDER_ACTION_SNOOZE, buttonTitle: "Nhắc lại sau 10 phút", options: { opensAppToForeground: true } },
+    ...(!REMINDER_TEST_MODE ? [
+      { identifier: REMINDER_ACTION_SNOOZE, buttonTitle: "Nhắc lại sau 10 phút", options: { opensAppToForeground: true } },
+    ] : []),
   ]);
   let permission = await Notifications.getPermissionsAsync();
   if (ask && !permission.granted && permission.canAskAgain) {
@@ -114,7 +116,7 @@ function notificationId(uid: string, event: ReminderEvent) {
 function notificationContent(uid: string, event: ReminderEvent, showDetails: boolean) {
   const m = event.dose.medication;
   return {
-    title: "Nhắc uống thuốc · " + event.dose.time,
+    title: (REMINDER_TEST_MODE ? "TEST · Nhắc lần " + (event.attempt + 1) + "/5 · " : "Nhắc uống thuốc · ") + event.dose.time,
     body: showDetails
       ? m.name + " · " + m.dosage + " " + m.dosageUnit + " · " + event.dose.time
       : "Đến giờ uống thuốc " + event.dose.time + ". Mở MediCare AI để xem và xác nhận.",
