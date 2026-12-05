@@ -1,0 +1,114 @@
+name: iOS 26 AlarmKit unsigned IPA (free staging)
+
+# Public-repo standard macOS runners cost $0. Sign ONLY on your Windows PC.
+# This job must never receive Apple ID passwords, certificates, or private keys.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/ios-alarmkit-unsigned.yml
+      - modules/medicare-alarm-kit/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unsigned-alarmkit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unsigned-ipa:
+    name: Compile unsigned iOS native app with Xcode 26
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feature/medication-repeat-reminders-staging'
+    runs-on: macos-26
+    timeout-minutes: 65
+    env:
+      CI: '1'
+      EXPO_PUBLIC_FIREBASE_MODE: staging
+      EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE: 'true'
+      EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND: 'false'
+    steps:
+      - name: Checkout staging source
+        uses: actions/checkout@v7
+
+      - name: Use Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Check free macOS Xcode environment
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install locked Expo SDK 58 dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Set existing public Firebase staging client values
+        shell: bash
+        run: |
+          # Firebase web app client configuration is public by design and
+          # already present in this repository's .env.example; do NOT put
+          # Apple ID, certificates, or server credentials into Actions.
+          for key in EXPO_PUBLIC_FIREBASE_API_KEY EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN EXPO_PUBLIC_FIREBASE_PROJECT_ID EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID EXPO_PUBLIC_FIREBASE_APP_ID; do
+            value="$(grep -m1 "^${key}=" .env.example | cut -d= -f2-)"
+            if [ -z "$value" ]; then echo "Missing required Firebase staging variable $key" >&2; exit 1; fi
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+          grep -q '^EXPO_PUBLIC_FIREBASE_PROJECT_ID=medicare-ai-cf804$' .env.example
+
+      - name: Generate native iOS Xcode project (without EAS or signing)
+        run: npx expo prebuild --platform ios --no-install --non-interactive
+
+      - name: Install CocoaPods
+        shell: bash
+        run: |
+          cd ios
+          pod install --no-repo-update
+
+      - name: Verify AlarmKit local module was linked
+        shell: bash
+        run: |
+          grep -q 'MediCareAlarmKit' ios/Podfile.lock
+          grep -q 'NSAlarmKitUsageDescription' ios/*/Info.plist
+          echo "AlarmKit module and iOS usage-description are included."
+
+      - name: Compile Release app for physical iPhone without signing
+        shell: bash
+        run: |
+          workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$workspace"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild \
+            -workspace "$workspace" \
+            -scheme "$scheme" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/medicare-ios-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+      - name: Package unsigned IPA for local Windows signing
+        shell: bash
+        run: |
+          app="$(find "$RUNNER_TEMP/medicare-ios-derived/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$app"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          cp -R "$app" "$RUNNER_TEMP/package/Payload/"
+          (cd "$RUNNER_TEMP/package" && zip -qry "$GITHUB_WORKSPACE/MediCareAI-AlarmKit-staging-unsigned.ipa" Payload)
+          unzip -l MediCareAI-AlarmKit-staging-unsigned.ipa | grep -m 1 'Payload/.*\.app/'
+          test -s MediCareAI-AlarmKit-staging-unsigned.ipa
+
+      - name: Upload unsigned IPA (NOT ready to install directly)
+        uses: actions/upload-artifact@v6
+        with:
+          name: MediCareAI-AlarmKit-staging-unsigned-ipa
+          path: MediCareAI-AlarmKit-staging-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
