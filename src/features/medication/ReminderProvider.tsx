@@ -7,7 +7,7 @@ import { buildDoses, repeatedReminderPlan, REMINDER_WINDOW_MS, type Dose } from 
 import { useScheduleData, useToday } from "./useScheduleData";
 import { confirmScheduledDose } from "./medication";
 import {
-  clearLastMedicationNotificationResponse, clearMedicationReminders, notificationPermission,
+  clearLastMedicationNotificationResponse, clearMedicationReminders, exactAlarmPermission, notificationPermission,
   reconcileMedicationReminders, subscribeToMedicationActions, supportsReminders,
   type MedicationNotificationAction,
 } from "./reminders";
@@ -132,11 +132,12 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
       const confirmed = new Set(logs.filter(log => log.scheduledDate === today).map(log => log.id));
       const events = repeatedReminderPlan(medications, confirmed, snoozedUntil);
       const count = await reconcileMedicationReminders(uid, events, showDetails, valid);
+      const exact = await exactAlarmPermission().catch(() => false);
       if (!valid()) return;
       const syncedAt = Date.now();
       setLastSync({ uid, at: syncedAt });
       void AsyncStorage.setItem(syncKey(uid), String(syncedAt)).catch(() => {});
-      giveFeedback("Đã đồng bộ " + count + " thông báo (tối đa 60 thông báo đang chờ trên thiết bị).");
+      giveFeedback("Đã đồng bộ " + count + " thông báo (tối đa 60 thông báo đang chờ trên thiết bị)." + (exact ? "" : " Android chưa cấp quyền báo thức chính xác; giờ nhắc có thể trễ."));
     }
     void sync().catch(() => giveFeedback("Không thể đồng bộ nhắc nhở. Kiểm tra quyền và mở lại ứng dụng."));
     return () => { active = false; };
@@ -202,6 +203,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!valid()) return;
+      if (next) await exactAlarmPermission(true).catch(() => false);
       if (!next) await reconcileMedicationReminders(uid, []);
       await AsyncStorage.setItem(prefKey(uid), String(next));
       if (valid()) { setPref(current => current?.uid === uid ? { ...current, enabled: next } : current); setForeground(value => value + 1); }
