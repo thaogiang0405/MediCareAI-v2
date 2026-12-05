@@ -130,7 +130,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         return;
       }
       const confirmed = new Set(logs.filter(log => log.scheduledDate === today).map(log => log.id));
-      const events = repeatedReminderPlan(medications, confirmed, snoozedUntil);
+      const events = repeatedReminderPlan(medications, confirmed, snoozedUntil ?? {});
       const count = await reconcileMedicationReminders(uid, events, showDetails, valid);
       const exact = await exactAlarmPermission().catch(() => false);
       if (!valid()) return;
