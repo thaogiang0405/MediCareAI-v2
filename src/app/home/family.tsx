@@ -13,7 +13,7 @@ import { services } from "@/lib/firebase";
 import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/phone";
 import { CAREGIVER_FOREGROUND_RING_MS, REMINDER_TEST_MODE } from "@/features/medication/schedule";
 import { useClock } from "@/features/medication/useScheduleData";
-import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
+import { setAudioModeAsync, useAudioPlaylist } from "expo-audio";
 import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
 
 export default function FamilyHomeScreen() {
@@ -22,7 +22,7 @@ export default function FamilyHomeScreen() {
   const data = useCaregiverDashboardData(profile?.role === "family" ? user?.uid ?? "" : "");
   const caregiverAlerts = useCaregiverAlertSettings();
   const now = useClock();
-  const player = useAudioPlayer(require("../../../assets/sounds/caregiver-alert.wav"));
+  const player = useAudioPlaylist({ sources: [require("../../../assets/sounds/caregiver-alert.wav")], loop: "single" });
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const alertItems = [...data.escalationAlerts].sort((a,b) =>
     Number(caregiverAlerts.silencedDoseIds.includes(a.doseId)) -
@@ -41,7 +41,6 @@ export default function FamilyHomeScreen() {
   }, []);
   useEffect(() => {
     if (!REMINDER_TEST_MODE) return;
-    player.loop = true;
     void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {});
   }, [player]);
   useEffect(() => {
