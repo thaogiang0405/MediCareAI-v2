@@ -6,11 +6,17 @@ import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
-// Custom sound exists in the installed native binary only after a native
-// 1.0.1 build. In Expo Go and earlier app binaries use the default OS tone.
+// Native version alone is NOT proof that an OTA-updated binary contains the WAV.
+// Use the default OS tone unless a freshly rebuilt staging binary is explicitly
+// opted in; Expo Go and old native versions always fall back to "default".
+const verifiedNativeSoundOptIn =
+  process.env.EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND === "true" &&
+  (process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging" ||
+    process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator");
 const seniorSound = medicationSoundPolicy(
   Constants.nativeAppVersion,
   Constants.appOwnership === "expo",
+  verifiedNativeSoundOptIn,
 );
 const channel = seniorSound.channel;
 const seniorSoundRevision = seniorSound.revision;
