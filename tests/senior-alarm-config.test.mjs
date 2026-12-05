@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { medicationSoundPolicy, MEDICATION_SOUND_NATIVE_VERSION } from "../src/features/medication/medicationSoundPolicy.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const app = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8"));
@@ -30,11 +31,33 @@ test("native alert sound is an uncompressed valid short WAV supported by iOS", (
   assert.ok(seconds > 1 && seconds < 29, "iOS local custom notification sound must be under 30 seconds");
 });
 
-test("senior notifications use the bundled sound and a new Android channel", () => {
+test("senior notification sound selection depends on native bundle availability", () => {
   const source = readFileSync(resolve(root, "src/features/medication/reminders.ts"), "utf8");
-  assert.match(source, /const channel = "medication-alarm-sound-v2"/);
-  assert.match(source, /const seniorAlarmSound = "caregiver-alert.wav"/);
-  assert.match(source, /sound: seniorAlarmSound/);
+  assert.match(source, /medicationSoundPolicy\(/);
+  assert.match(source, /Constants\.nativeAppVersion/);
+  assert.match(source, /Constants\.appOwnership === "expo"/);
+  assert.match(source, /sound: seniorSound\.sound/);
   assert.match(source, /soundRevision: seniorSoundRevision/);
   assert.match(source, /interruptionLevel: event.attempt === 0 \? "timeSensitive"/);
+});
+
+
+test("native version gate matches app config with native notification sound", () => {
+  assert.equal(app.expo.version, MEDICATION_SOUND_NATIVE_VERSION);
+});
+
+test("Expo Go and old installed native binaries fall back to default OS sound", () => {
+  for (const [version, expoGo] of [[null, false], [undefined, false], ["1.0.0", false], ["1.0.1", true]]) {
+    const policy = medicationSoundPolicy(version, expoGo);
+    assert.equal(policy.sound, "default");
+    assert.equal(policy.channel, "medication-repeating-v1");
+    assert.equal(policy.hasCustomSound, false);
+  }
+});
+
+test("freshly built 1.0.1 native app can use custom sound", () => {
+  const policy = medicationSoundPolicy("1.0.1", false);
+  assert.equal(policy.sound, "caregiver-alert.wav");
+  assert.equal(policy.channel, "medication-alarm-sound-v2");
+  assert.equal(policy.hasCustomSound, true);
 });
