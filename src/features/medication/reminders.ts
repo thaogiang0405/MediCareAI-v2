@@ -4,7 +4,10 @@ import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
-const channel = "medication-repeating-v1";
+// A new Android channel is required: sound is immutable after channel creation.
+const channel = "medication-alarm-sound-v2";
+const seniorAlarmSound = "caregiver-alert.wav";
+const seniorSoundRevision = "medication-alarm-sound-v2";
 export const REMINDER_ACTION_TAKEN = "MEDICATION_TAKEN";
 export const REMINDER_ACTION_SNOOZE = "MEDICATION_SNOOZE_10";
 export const supportsReminders = Platform.OS === "ios" || Platform.OS === "android";
@@ -91,10 +94,10 @@ export async function notificationPermission(ask = false): Promise<boolean> {
   const Notifications = await loadNotifications();
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(channel, {
-      name: "Nhắc uống thuốc định kỳ",
+      name: "Báo thức nhắc uống thuốc",
       importance: Notifications.AndroidImportance.HIGH,
-      sound: "default",
-      vibrationPattern: [0, 250, 150, 250],
+      sound: seniorAlarmSound,
+      vibrationPattern: [0, 450, 150, 450, 150, 450],
       enableVibrate: true,
     });
   }
@@ -124,9 +127,15 @@ function notificationContent(uid: string, event: ReminderEvent, showDetails: boo
     data: {
       namespace, ownerUid: uid, doseId: event.dose.id,
       medicationId: m.id, date: event.dose.date, time: event.dose.time,
+      soundRevision: seniorSoundRevision,
     },
     categoryIdentifier: category,
-    sound: "default" as const,
+    // Native local notifications can sound when JS is suspended or terminated.
+    // iOS Focus/Silent settings may still suppress the tone; this is NOT AlarmKit.
+    sound: seniorAlarmSound,
+    ...(Platform.OS === "ios" ? {
+      interruptionLevel: event.attempt === 0 ? "timeSensitive" as const : "active" as const,
+    } : {}),
   };
 }
 
@@ -154,7 +163,9 @@ export function reconcileMedicationReminders(
       if (!active()) return 0;
       const target = desired?.get(item.identifier);
       const keep = item.content.data?.ownerUid === uid && (
-        desired === null || !!target && item.content.body === target.content.body && item.content.title === target.content.title
+        desired === null || !!target && item.content.body === target.content.body
+          && item.content.title === target.content.title
+          && item.content.data?.soundRevision === seniorSoundRevision
       );
       if (keep) existing.add(item.identifier);
       else await Notifications.cancelScheduledNotificationAsync(item.identifier);
