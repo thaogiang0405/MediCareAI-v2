@@ -36,3 +36,20 @@ This section documents the candidate feature branch `feature/medication-repeat-r
 6. Resume from background, re-launch, log out and change accounts: old owner request IDs are removed or preserved only while authoritative data is temporarily unavailable for the same owner.
 7. Offline action: no fake Firestore success; the user must reopen the schedule and retry when connected.
 8. Physical Android/iOS with screen locked, app suspended/closed, Focus/DND, notification permissions and exact-alarm settings; label device results explicitly as untested until measured.
+
+
+### Test-only fast reminder + caregiver call alert (2026-12-05)
+
+On the unmerged staging feature branch only, copy `.env.example` to a local `.env` and set `EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE=true`. This is effective **only if** `EXPO_PUBLIC_FIREBASE_MODE=staging` or `emulator`; it never silently alters the normal 3-minute/60-minute reminder policy. Apply the flag on **both** devices before launching/rebuilding Expo. Keep the test flag false when using real medications, and do not ship a build containing the enabled flag.
+
+**Expected test sequence, per scheduled dose (Vietnam local time):**
+
+- At T+0, T+10s, T+20s, T+30s, T+40s: five independent local reminders on the senior's device. If the dose is confirmed, all future locally queued reminders are canceled after the authoritative confirmation arrives.
+- At T+50s, if the dose remains unconfirmed in the family device's authoritative Firestore schedule/intake snapshot: the caregiver's home screen displays an orange call alert and a **Gọi nhắc ngay** button. That button uses the senior's canonical phone number (permitted only through an active connection) to open the system telephone dialer. The app **never places calls automatically**.
+- A caregiver who explicitly enables **Bật thông báo thử nghiệm cho người thân** on their own phone also gets a **locally pre-scheduled** alert at T+50s. The caregiver needs to open MediCare AI while signed in, allow notifications, and successfully synchronize connected seniors' schedules **before** T+50s. The app can schedule a local alert that appears even after the app is closed, subject to OS policies.
+- Fast-test mode disables the 10-minute snooze action because the 50-second escalation cannot see snooze state on the senior's device; the ordinary 10-minute snooze returns automatically when test mode is disabled.
+- Alerting is triggered at the elapsed **five scheduled opportunities**, not at proof that the operating system actually displayed/delivered all five banners. The system cannot verify that a dose was swallowed. A confirmation stops/removes alerts once the caregiver device has received a server-authoritative snapshot.
+- If the caregiver app was never opened/synchronized, or its notifications are disabled, there is **no remote push delivery**. If the app is closed after scheduling and a senior confirms on another device, it may show a stale local alert until next sync. In-app status requires live authenticated Firestore data. A guaranteed cross-device escalation requires a separately approved trusted backend/remote push design, Firestore Rule review and deployment, which this branch does not include.
+- Do not run this test on actual patient medication adherence. Use test profiles and a fake test medicine with a scheduled time in the next minute (e.g., set 08:31 while current time is 08:30). Multiple simultaneous medicines are tracked independently. A dose near midnight may end earlier because Firestore only permits same-day confirmation.
+
+No Firestore rules/schema updates, cloud functions, remote Expo push tokens, third-party messaging, or paid services have been added. No Firebase staging data has been modified by these source commits.
