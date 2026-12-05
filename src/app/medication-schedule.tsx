@@ -162,7 +162,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
               {!log&&!!m.directionsText&&<><Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===dose.id}} onPress={()=>setExpanded(v=>v===dose.id?null:dose.id)} style={s.detailButton}><Text style={s.buttonText}>{expanded===dose.id?"Ẩn hướng dẫn":"Xem hướng dẫn sử dụng"}</Text></Pressable>{expanded===dose.id&&<Text style={s.muted}>{m.directionsText}</Text>}</>}
               {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&(status==="Đến giờ uống"||status==="Quá giờ — chưa xác nhận")&&<>
                 <Action primary disabled={busy} label={busy?"Đang xử lý...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>
-                {!family&&!REMINDER_TEST_MODE&&status==="Đến giờ uống"&&reminders.enabled&&<Action disabled={busy} label="◷  Nhắc lại sau 10 phút" onPress={()=>snooze(dose)}/>}
+                {!family&&!REMINDER_TEST_MODE&&!reminders.alarmKitEnabled&&status==="Đến giờ uống"&&reminders.enabled&&<Action disabled={busy} label="◷  Nhắc lại sau 10 phút" onPress={()=>snooze(dose)}/>}
               </>}
             </View>
           </View>;
@@ -183,13 +183,34 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         </View>
         <Switch accessibilityLabel="Bật hoặc tắt nhắc uống thuốc" value={reminders.enabled} disabled={reminders.busy||!reminders.supported} onValueChange={()=>void reminders.toggle()} trackColor={{true:colors.primary}}/>
       </View>
-      {REMINDER_TEST_MODE&&<View style={s.dueWarning}>
+      {REMINDER_TEST_MODE&&!reminders.alarmKitEnabled&&<View style={s.dueWarning}>
         <Text style={s.dueTitle}>CHẾ ĐỘ KIỂM THỬ · 10 GIÂY/LẦN</Text>
         <Text style={s.dueCopy}>5 mốc nhắc dự kiến: 0, 10, 20, 30, 40 giây. Đến giây 50 nếu chưa xác nhận, máy người thân đã bật cảnh báo sẽ được nhắc gọi. Không dùng cho thuốc thật.</Text>
       </View>}
       <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Mặc định nội dung trên màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
       {reminders.supported&&<Text style={s.reminderMessage}>
         Âm báo nhắc thuốc có thể phát khi khóa màn hình hoặc thoát ứng dụng, nếu đã cho phép thông báo và âm thanh. Trên iPhone, chế độ im lặng hoặc Tập trung có thể tắt tiếng. Đây là âm báo hệ thống, không phải Báo thức Đồng hồ.
+      </Text>}
+      <View style={s.row}>
+        <View style={s.flex}>
+          <Text style={s.title}>Báo thức iPhone · iOS 26+</Text>
+          <Text style={s.muted}>Chuông hệ thống khi đến giờ, kể cả lúc khóa màn hình. Dừng chuông không có nghĩa là đã uống thuốc.</Text>
+        </View>
+        <Switch accessibilityLabel="Bật hoặc tắt báo thức hệ thống iPhone AlarmKit"
+          value={reminders.alarmKitEnabled}
+          disabled={reminders.busy || !reminders.alarmKitAvailable}
+          onValueChange={()=>void reminders.toggleAlarmKit()}
+          trackColor={{true:colors.primary}}/>
+      </View>
+      <Text style={s.reminderMessage}>
+        {reminders.alarmKitAvailable
+          ? reminders.alarmKitEnabled
+            ? "Báo thức hệ thống đang bật. Nhắc thuốc dạng banner được thay thế để tránh đổ chuông trùng. Dùng ứng dụng để xác nhận sau khi đã uống thuốc."
+            : "Bật chế độ báo thức để xin quyền AlarmKit. Không có khoản phí ứng dụng; cần bản native được ký và cài trên iPhone."
+          : "Báo thức iPhone cần iOS 26+ và bản build native mới; bản Expo Go/ứng dụng cũ chỉ hỗ trợ thông báo thông thường."}
+      </Text>
+      {REMINDER_TEST_MODE&&reminders.alarmKitEnabled&&<Text style={s.reminderMessage}>
+        Chế độ test báo thức iPhone đặt một chuông hệ thống đúng giờ mỗi liều; không phát 5 chuông 10 giây như thông báo thử nghiệm.
       </Text>}
       <View style={s.row}>
         <Text style={[s.muted,s.flex]}>Hiện tên thuốc và liều dùng trong thông báo (có thể xuất hiện trên màn hình khóa)</Text>
