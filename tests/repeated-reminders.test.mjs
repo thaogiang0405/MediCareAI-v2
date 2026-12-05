@@ -80,3 +80,11 @@ test("invalid cap returns no events instead of silently creating extras", () => 
   assert.deepEqual(plan([medicine()], at - 60_000, new Set(), {}, 0), []);
   assert.deepEqual(plan([medicine()], at - 60_000, new Set(), {}, -1), []);
 });
+
+test("near-midnight dose stops at the same-day confirmation boundary", () => {
+  const late = medicine("medLate", "23:50");
+  const start = doseTime(date, "23:50");
+  const items = plan([late], start - 60_000);
+  assert.deepEqual(items.map(event => event.at), [0, 3, 6, 9].map(minutes => start + minutes * 60_000));
+  assert.ok(items.every(event => event.at < doseTime("2026-12-07", "00:00")));
+});
