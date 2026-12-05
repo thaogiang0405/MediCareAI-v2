@@ -139,7 +139,10 @@ export function repeatedReminderPlan(
   const first: ReminderEvent[] = [];
   const remaining: ReminderEvent[] = [];
   for (const dose of doses) {
-    const end = dose.at + REMINDER_WINDOW_MS;
+    // Canonical confirmations are restricted to the scheduled Vietnamese day
+    // by the current immutable Firestore Rules. Never create unactionable
+    // reminders after the day's midnight boundary.
+    const end = Math.min(dose.at + REMINDER_WINDOW_MS, doseTime(shiftDate(dose.date, 1), "00:00"));
     const snooze = snoozedUntil[dose.id];
     // A snooze restarts the 3-minute cadence at the chosen resume time,
     // but it never extends the original 60-minute deadline.
