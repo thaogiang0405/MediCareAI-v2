@@ -72,7 +72,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; stop(); };
   }, [uid, enabled]);
 
-  const links = uid && connections?.uid === uid ? connections.items : null;
+  const links = uid !== "" && connections?.uid === uid ? connections.items : null;
   useEffect(() => {
     if (!REMINDER_TEST_MODE || !uid || !enabled || links === null) return;
     let alive = true;
