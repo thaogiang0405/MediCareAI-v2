@@ -75,6 +75,16 @@ export async function clearLastMedicationNotificationResponse() {
   await Notifications.clearLastNotificationResponseAsync();
 }
 
+export async function exactAlarmPermission(ask = false): Promise<boolean> {
+  if (!supportsReminders || Platform.OS !== "android") return true;
+  const Notifications = await loadNotifications();
+  let permission = await Notifications.getExactAlarmPermissionsAsync();
+  if (ask && !permission.granted && permission.canAskAgain) {
+    permission = await Notifications.requestExactAlarmPermissionsAsync();
+  }
+  return permission.granted;
+}
+
 export async function notificationPermission(ask = false): Promise<boolean> {
   if (!supportsReminders) return false;
   const Notifications = await loadNotifications();
