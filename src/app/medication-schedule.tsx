@@ -188,6 +188,9 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         <Text style={s.dueCopy}>5 mốc nhắc dự kiến: 0, 10, 20, 30, 40 giây. Đến giây 50 nếu chưa xác nhận, máy người thân đã bật cảnh báo sẽ được nhắc gọi. Không dùng cho thuốc thật.</Text>
       </View>}
       <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Mặc định nội dung trên màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
+      {reminders.supported&&<Text style={s.reminderMessage}>
+        Âm báo nhắc thuốc có thể phát khi khóa màn hình hoặc thoát ứng dụng, nếu đã cho phép thông báo và âm thanh. Trên iPhone, chế độ im lặng hoặc Tập trung có thể tắt tiếng. Đây là âm báo hệ thống, không phải Báo thức Đồng hồ.
+      </Text>}
       <View style={s.row}>
         <Text style={[s.muted,s.flex]}>Hiện tên thuốc và liều dùng trong thông báo (có thể xuất hiện trên màn hình khóa)</Text>
         <Switch accessibilityLabel="Hiển thị chi tiết thuốc trong thông báo" value={reminders.showDetails} disabled={reminders.busy} onValueChange={()=>void reminders.toggleDetails()} trackColor={{true:colors.primary}}/>
