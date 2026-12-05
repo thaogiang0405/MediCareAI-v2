@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
-import { REMINDER_TEST_MODE, type ReminderEvent } from "./schedule";
+import { CAREGIVER_CHIME_COUNT, caregiverChimeTimes, REMINDER_TEST_MODE, type ReminderEvent } from "./schedule";
+import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
@@ -116,10 +117,10 @@ function notificationId(uid: string, event: ReminderEvent) {
 function notificationContent(uid: string, event: ReminderEvent, showDetails: boolean) {
   const m = event.dose.medication;
   return {
-    title: (REMINDER_TEST_MODE ? "TEST · Nhắc lần " + (event.attempt + 1) + "/5 · " : "Nhắc uống thuốc · ") + event.dose.time,
-    body: showDetails
-      ? m.name + " · " + m.dosage + " " + m.dosageUnit + " · " + event.dose.time
-      : "Đến giờ uống thuốc " + event.dose.time + ". Mở MediCare AI để xem và xác nhận.",
+    ...seniorReminderCopy(
+      event.dose.time, event.attempt, REMINDER_TEST_MODE ? 5 : 20,
+      REMINDER_TEST_MODE, showDetails ? { name: m.name, dosage: m.dosage, dosageUnit: m.dosageUnit } : null,
+    ),
     data: {
       namespace, ownerUid: uid, doseId: event.dose.id,
       medicationId: m.id, date: event.dose.date, time: event.dose.time,
@@ -188,7 +189,7 @@ export function clearMedicationReminders() {
 // They cannot wake an unregistered/offline caregiver device remotely.
 // The authoritative shared Firestore schedule and intake logs determine state.
 const caregiverNamespace = "medicare-ai-v2-caregiver-test-alert";
-const caregiverChannel = "medication-family-test-v1";
+const caregiverChannel = "medication-family-repeat-test-v2";
 
 export type CaregiverAlertRequest = {
   seniorUid: string;
@@ -203,10 +204,10 @@ export async function caregiverNotificationPermission(ask = false): Promise<bool
   const Notifications = await loadNotifications();
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(caregiverChannel, {
-      name: "Cảnh báo người thân (kiểm thử)",
+      name: "Cảnh báo thuốc cần gọi kiểm tra (thử nghiệm)",
       importance: Notifications.AndroidImportance.HIGH,
       sound: "default",
-      vibrationPattern: [0, 400, 200, 400],
+      vibrationPattern: [0, 450, 200, 450, 200, 450],
       enableVibrate: true,
     });
   }
@@ -231,16 +232,23 @@ export function reconcileCaregiverAlerts(
     const scheduled = (await Notifications.getAllScheduledNotificationsAsync())
       .filter(item => item.content.data?.namespace === caregiverNamespace);
     // Keep a margin below iOS's 64 pending notification request ceiling.
+    // Five independent chimes at T+50..T+90 seconds in the opt-in fast test.
+    // The OS controls actual delivery; spacing is not a continuous ringtone.
     const desired = alerts === null ? null : new Map(
-      [...alerts].sort((a, b) => a.at - b.at)
+      alerts.flatMap(item => caregiverChimeTimes(item.at).map((at, attempt) => ({
+        ...item, at, attempt, escalationAt: item.at,
+      })))
+        .sort((a, b) => a.at - b.at || a.doseId.localeCompare(b.doseId))
         .filter(item => item.at > Date.now() + 1000)
         .slice(0, 60)
         .map(item => [caregiverRequestId(familyUid, item), item]));
     const existing = new Set<string>();
     for (const item of scheduled) {
       if (!active()) return 0;
+      const target = desired?.get(item.identifier);
+      const copy = target ? caregiverReminderCopy(target.scheduledTime, target.attempt, CAREGIVER_CHIME_COUNT) : null;
       const keep = item.content.data?.familyUid === familyUid
-        && (desired === null || desired.has(item.identifier));
+        && (desired === null || !!target && item.content.title === copy?.title && item.content.body === copy.body);
       if (keep) existing.add(item.identifier);
       else await Notifications.cancelScheduledNotificationAsync(item.identifier);
     }
@@ -250,15 +258,16 @@ export function reconcileCaregiverAlerts(
       if (!active()) return count;
       if (item.at <= Date.now() + 1000) continue;
       if (!existing.has(identifier)) {
+        const copy = caregiverReminderCopy(item.scheduledTime, item.attempt, CAREGIVER_CHIME_COUNT);
         await Notifications.scheduleNotificationAsync({
           identifier,
           content: {
-            title: "Người thân cần được gọi nhắc",
-            body: "Đã đến mốc 5 lần nhắc thuốc dự kiến nhưng chưa có xác nhận. Mở MediCare AI để gọi kiểm tra.",
+            ...copy,
             data: {
               namespace: caregiverNamespace,
               familyUid, seniorUid: item.seniorUid,
               doseId: item.doseId, at: item.at,
+              escalationAt: item.escalationAt,
             },
             sound: "default",
           },
@@ -276,4 +285,30 @@ export function reconcileCaregiverAlerts(
 }
 export function clearCaregiverAlerts() {
   return reconcileCaregiverAlerts("", []);
+}
+
+
+// A caregiver may silence a specific alert without claiming that the senior
+// took medication. Cancel only this dose's follow-up requests and presented
+// notifications; never dismiss unrelated user/app notifications.
+export function silenceCaregiverDoseNotifications(familyUid: string, doseId: string) {
+  return serial(async () => {
+    if (!supportsReminders || !familyUid || !doseId) return;
+    const Notifications = await loadNotifications();
+    const belongs = (data: Record<string, unknown> | undefined) =>
+      data?.namespace === caregiverNamespace && data?.familyUid === familyUid &&
+      data?.doseId === doseId;
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    for (const item of pending) {
+      if (belongs(item.content.data as Record<string, unknown> | undefined)) {
+        await Notifications.cancelScheduledNotificationAsync(item.identifier);
+      }
+    }
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    for (const item of presented) {
+      if (belongs(item.request.content.data as Record<string, unknown> | undefined)) {
+        await Notifications.dismissNotificationAsync(item.request.identifier);
+      }
+    }
+  });
 }
