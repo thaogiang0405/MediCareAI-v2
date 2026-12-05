@@ -24,8 +24,10 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
   serialQueue.current = result.catch(() => {});
   return result;
 }
+const stagingOnly = process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging" ||
+  process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator";
 export function alarmKitSupported(): boolean {
-  try { return Platform.OS === "ios" && !!native?.isSupported(); }
+  try { return stagingOnly && Platform.OS === "ios" && !!native?.isSupported(); }
   catch { return false; }
 }
 export async function alarmKitAuthorization(): Promise<Authorization> {
