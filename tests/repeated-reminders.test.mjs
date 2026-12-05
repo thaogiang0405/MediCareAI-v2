@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   doseId, doseTime, repeatedReminderPlan, REMINDER_REPEAT_MS,
   REMINDER_WINDOW_MS, MAX_PENDING_MEDICATION_NOTIFICATIONS,
+  TEST_REMINDER_TIMING, PRODUCTION_REMINDER_TIMING, caregiverEscalationPlan,
 } from "../src/features/medication/schedule.ts";
 
 const date = "2026-12-06";
@@ -87,4 +88,32 @@ test("near-midnight dose stops at the same-day confirmation boundary", () => {
   const items = plan([late], start - 60_000);
   assert.deepEqual(items.map(event => event.at), [0, 3, 6, 9].map(minutes => start + minutes * 60_000));
   assert.ok(items.every(event => event.at < doseTime("2026-12-07", "00:00")));
+});
+
+test("accelerated staging sequence schedules only five local reminders ten seconds apart", () => {
+  const actual = repeatedReminderPlan([medicine()], new Set(), {}, at - 2_000, 60, TEST_REMINDER_TIMING);
+  assert.deepEqual(actual.map(item => item.at - at), [0, 10, 20, 30, 40].map(seconds => seconds * 1000));
+  assert.deepEqual(actual.map(item => item.attempt), [0, 1, 2, 3, 4]);
+  assert.deepEqual(repeatedReminderPlan([medicine()], new Set(), {}, at + 50_000, 60, TEST_REMINDER_TIMING), []);
+});
+test("caregiver escalation threshold is exactly fifty seconds after scheduled dose", () => {
+  const alerts = caregiverEscalationPlan([medicine()], new Set(), at - 60_000, TEST_REMINDER_TIMING);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].at, at + 50_000);
+  assert.equal(alerts[0].dose.id, doseId("medA", date, "08:00"));
+});
+test("caregiver alert never appears after a confirmed dose or in normal timing", () => {
+  const confirmed = new Set([doseId("medA", date, "08:00")]);
+  assert.deepEqual(caregiverEscalationPlan([medicine()], confirmed, at + 51_000, TEST_REMINDER_TIMING), []);
+  assert.deepEqual(caregiverEscalationPlan([medicine()], new Set(), at + 51_000, PRODUCTION_REMINDER_TIMING), []);
+});
+test("caregiver alerts for concurrent medicines do not share a dose ID", () => {
+  const alerts = caregiverEscalationPlan([medicine("medA"), medicine("medB")], new Set(), at, TEST_REMINDER_TIMING);
+  assert.equal(alerts.length, 2);
+  assert.equal(new Set(alerts.map(a => a.dose.id)).size, 2);
+  assert.ok(alerts.every(a => a.at === at + 50_000));
+});
+test("late-night doses never escalate after today's Firestore confirmation cutoff", () => {
+  const late = medicine("night", "23:59");
+  assert.deepEqual(caregiverEscalationPlan([late], new Set(), doseTime(date,"23:59"), TEST_REMINDER_TIMING), []);
 });
