@@ -197,11 +197,12 @@ export function caregiverEscalationPlan(
   now = Date.now(),
   timing: ReminderTiming = reminderTiming(),
 ): CaregiverEscalation[] {
-  if (timing.escalationDelayMs === null) return [];
+  const escalationDelayMs = timing.escalationDelayMs;
+  if (escalationDelayMs === null) return [];
   const today = vietnamDate(now);
   return buildDoses(medications, today)
     .filter(dose => !confirmedIds.has(dose.id)
-      && dose.at + timing.escalationDelayMs < doseTime(shiftDate(dose.date, 1), "00:00"))
-    .map(dose => ({ dose, at: dose.at + timing.escalationDelayMs }))
+      && dose.at + escalationDelayMs < doseTime(shiftDate(dose.date, 1), "00:00"))
+    .map(dose => ({ dose, at: dose.at + escalationDelayMs }))
     .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
 }
