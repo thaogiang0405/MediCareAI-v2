@@ -6,7 +6,7 @@ import { REMINDER_TEST_MODE, vietnamDate, type ScheduleMedication } from "./sche
 export function useClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30000);
+    const timer = setInterval(() => setNow(Date.now()), REMINDER_TEST_MODE ? 1000 : 30000);
     const listener = AppState.addEventListener("change", state => {
       if (state === "active") setNow(Date.now());
     });
