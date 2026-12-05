@@ -129,7 +129,8 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
   }, [uid, enabled, links, today]);
 
   useEffect(() => {
-    if (!REMINDER_TEST_MODE || !uid || !ready || silenced?.uid !== uid) return;
+    const silencedValues = silenced?.uid === uid ? silenced.values : null;
+    if (!REMINDER_TEST_MODE || !uid || !ready || !silencedValues) return;
     let alive = true;
     const check = () => alive && services?.auth.currentUser?.uid === uid;
     const inform = (text: string) => { if (check()) setStatus({ uid, text }); };
@@ -153,7 +154,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
         }
         const confirmed = new Set(entry.logs.filter(log => log.scheduledDate === today).map(log => log.id));
         for (const candidate of caregiverEscalationPlan(entry.medications, confirmed)) {
-          if (silenced.values[candidate.dose.id]) continue;
+          if (silencedValues[candidate.dose.id]) continue;
           all.push({
             seniorUid: connection.seniorUid,
             seniorName: connection.seniorDisplayName,
