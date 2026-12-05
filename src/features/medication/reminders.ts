@@ -1,13 +1,19 @@
 import { Platform } from "react-native";
+import Constants from "expo-constants";
+import { medicationSoundPolicy } from "./medicationSoundPolicy";
 import { CAREGIVER_CHIME_COUNT, caregiverChimeTimes, REMINDER_TEST_MODE, type ReminderEvent } from "./schedule";
 import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
-// A new Android channel is required: sound is immutable after channel creation.
-const channel = "medication-alarm-sound-v2";
-const seniorAlarmSound = "caregiver-alert.wav";
-const seniorSoundRevision = "medication-alarm-sound-v2";
+// Custom sound exists in the installed native binary only after a native
+// 1.0.1 build. In Expo Go and earlier app binaries use the default OS tone.
+const seniorSound = medicationSoundPolicy(
+  Constants.nativeAppVersion,
+  Constants.appOwnership === "expo",
+);
+const channel = seniorSound.channel;
+const seniorSoundRevision = seniorSound.revision;
 export const REMINDER_ACTION_TAKEN = "MEDICATION_TAKEN";
 export const REMINDER_ACTION_SNOOZE = "MEDICATION_SNOOZE_10";
 export const supportsReminders = Platform.OS === "ios" || Platform.OS === "android";
@@ -94,9 +100,9 @@ export async function notificationPermission(ask = false): Promise<boolean> {
   const Notifications = await loadNotifications();
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(channel, {
-      name: "Báo thức nhắc uống thuốc",
+      name: "Nhắc uống thuốc",
       importance: Notifications.AndroidImportance.HIGH,
-      sound: seniorAlarmSound,
+      sound: seniorSound.sound,
       vibrationPattern: [0, 450, 150, 450, 150, 450],
       enableVibrate: true,
     });
@@ -132,7 +138,7 @@ function notificationContent(uid: string, event: ReminderEvent, showDetails: boo
     categoryIdentifier: category,
     // Native local notifications can sound when JS is suspended or terminated.
     // iOS Focus/Silent settings may still suppress the tone; this is NOT AlarmKit.
-    sound: seniorAlarmSound,
+    sound: seniorSound.sound,
     ...(Platform.OS === "ios" ? {
       interruptionLevel: event.attempt === 0 ? "timeSensitive" as const : "active" as const,
     } : {}),
