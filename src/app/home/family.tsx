@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { Bell, CheckCircle2, ChevronRight, Clock3, HeartPulse, PhoneCall, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Bell, BellOff, CheckCircle2, ChevronRight, Clock3, HeartPulse, PhoneCall, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
@@ -11,7 +11,9 @@ import type { ConnectionRecord } from "@/features/connection/connection";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { services } from "@/lib/firebase";
 import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/phone";
-import { REMINDER_TEST_MODE } from "@/features/medication/schedule";
+import { CAREGIVER_FOREGROUND_RING_MS, REMINDER_TEST_MODE } from "@/features/medication/schedule";
+import { useClock } from "@/features/medication/useScheduleData";
+import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
 
 export default function FamilyHomeScreen() {
@@ -19,6 +21,39 @@ export default function FamilyHomeScreen() {
   const { user, profile } = useAuth();
   const data = useCaregiverDashboardData(profile?.role === "family" ? user?.uid ?? "" : "");
   const caregiverAlerts = useCaregiverAlertSettings();
+  const now = useClock();
+  const player = useAudioPlayer(require("../../../assets/sounds/caregiver-alert.wav"));
+  const [foreground, setForeground] = useState(AppState.currentState === "active");
+  const alertItems = [...data.escalationAlerts].sort((a,b) =>
+    Number(caregiverAlerts.silencedDoseIds.includes(a.doseId)) -
+    Number(caregiverAlerts.silencedDoseIds.includes(b.doseId)) ||
+    a.escalatedAt - b.escalatedAt);
+  const firstAlert = alertItems[0];
+  const sounding = REMINDER_TEST_MODE && caregiverAlerts.enabled && foreground
+    ? alertItems.find(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId)
+      && now >= item.escalatedAt && now < item.escalatedAt + CAREGIVER_FOREGROUND_RING_MS)
+    : undefined;
+  const soundingId = sounding?.doseId ?? null;
+  useEffect(() => {
+    if (!REMINDER_TEST_MODE) return;
+    const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => {
+    if (!REMINDER_TEST_MODE) return;
+    player.loop = true;
+    void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {});
+  }, [player]);
+  useEffect(() => {
+    if (!REMINDER_TEST_MODE) return;
+    if (soundingId) player.play();
+    else player.pause();
+    return () => player.pause();
+  }, [soundingId, player]);
+  async function silenceDose(doseId: string) {
+    try { await caregiverAlerts.silenceDose(doseId); }
+    catch { Alert.alert("Không thể tắt chuông", "Vui lòng kiểm tra ứng dụng và thử lại."); }
+  }
   const [phoneBySenior, setPhoneBySenior] = useState<Record<string, string>>({});
   const seniorIds = [...new Set(data.escalationAlerts.map(item => item.connection.seniorUid))].join("|");
   useEffect(() => {
@@ -39,13 +74,16 @@ export default function FamilyHomeScreen() {
     });
     return () => { active = false; };
   }, [seniorIds, profile?.role, user?.uid]);
-  async function callSenior(seniorUid: string) {
+  async function callSenior(seniorUid: string, doseId: string) {
     const number = phoneBySenior[seniorUid];
     if (!number || !isValidPhoneNumber(number)) {
       Alert.alert("Chưa có số điện thoại", "Không đọc được số điện thoại đã xác minh. Hãy liên hệ người thân bằng cách khác.");
       return;
     }
-    try { await Linking.openURL("tel:" + number); }
+    try {
+      await Linking.openURL("tel:" + number);
+      await silenceDose(doseId);
+    }
     catch { Alert.alert("Không thể mở cuộc gọi", "Vui lòng kiểm tra tính năng gọi điện trên thiết bị."); }
   }
   if (!user || profile?.role !== "family") return null;
@@ -84,7 +122,7 @@ export default function FamilyHomeScreen() {
               <View style={s.flex}>
                 <Text accessibilityRole="header" style={s.alertDockTitle}>CẢNH BÁO UỐNG THUỐC</Text>
                 <Text style={s.alertDockCount}>
-                  {data.escalationAlerts.length ? data.escalationAlerts.length + " liều cần gọi nhắc" : "Theo dõi người cao tuổi"}
+                  {data.escalationAlerts.length ? data.escalationAlerts.length + " liều chưa xác nhận cần kiểm tra" : "Theo dõi lịch uống thuốc"}
                 </Text>
               </View>
             </View>
@@ -97,22 +135,28 @@ export default function FamilyHomeScreen() {
                   onValueChange={() => void caregiverAlerts.toggle()}
                   trackColor={{true:colors.primary}} />
               </View>
-              {data.escalationAlerts.length > 0 ? <>
+              {firstAlert ? <>
                 <Text accessibilityLiveRegion="polite" style={s.urgentLine}>
-                  {data.escalationAlerts[0].connection.seniorDisplayName || "Người cao tuổi"} · Liều {data.escalationAlerts[0].scheduledTime} chưa xác nhận sau 5 mốc nhắc dự kiến.
+                  {firstAlert.connection.seniorDisplayName || "Người cao tuổi"} chưa xác nhận liều theo lịch {firstAlert.scheduledTime}. Vui lòng liên hệ để kiểm tra và hỗ trợ.
                 </Text>
                 <View style={s.alertActions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Gọi nhắc " + (data.escalationAlerts[0].connection.seniorDisplayName || "người cao tuổi")}
-                    onPress={() => void callSenior(data.escalationAlerts[0].connection.seniorUid)}
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Gọi nhắc " + (firstAlert.connection.seniorDisplayName || "người cao tuổi")}
+                    onPress={() => void callSenior(firstAlert.connection.seniorUid, firstAlert.doseId)}
                     style={({pressed}) => [s.callButton, pressed && s.pressed]}>
                     <PhoneCall size={19} color={colors.white}/>
                     <Text style={s.callText}>GỌI NHẮC NGAY</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid:data.escalationAlerts[0].connection.seniorUid}})}
+                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid:firstAlert.connection.seniorUid}})}
                     style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
                     <Text style={s.scheduleLinkText}>Xem lịch</Text>
                   </Pressable>
                 </View>
+                {!caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId) && <Pressable
+                  accessibilityRole="button" accessibilityLabel="Đã nhận cảnh báo, tắt chuông cho liều này"
+                  onPress={() => void silenceDose(firstAlert.doseId)} style={s.silenceButton}>
+                  <BellOff size={17} color={colors.primaryDark}/><Text style={s.silenceText}>Đã nhận cảnh báo · Tắt chuông</Text>
+                </Pressable>}
+                {caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId) && <Text style={s.alertDockHint}>Đã tắt chuông liều này. Việc xác nhận uống thuốc vẫn cần được kiểm tra.</Text>}
                 {data.escalationAlerts.length > 1 && <Text style={s.otherAlertHint}>
                   Còn {data.escalationAlerts.length - 1} liều cần theo dõi phía dưới.
                 </Text>}
@@ -137,13 +181,13 @@ export default function FamilyHomeScreen() {
 
           {REMINDER_TEST_MODE && data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
             <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
-            {data.escalationAlerts.slice(1, 9).map(alert => {
+            {alertItems.slice(1, 9).map(alert => {
               const seniorUid = alert.connection.seniorUid;
               return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
                 <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Chưa xác nhận sau 5 mốc nhắc dự kiến. Gọi để kiểm tra trước khi ghi nhận.</Text>
+                <Text style={s.alertDetail}>Liều theo lịch chưa có xác nhận sau 5 mốc nhắc dự kiến. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
                 <View style={s.alertActions}>
-                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
+                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid, alert.doseId)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
                     <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
@@ -151,6 +195,11 @@ export default function FamilyHomeScreen() {
                     <Text style={s.scheduleLinkText}>Xem lịch</Text>
                   </Pressable>
                 </View>
+                {!caregiverAlerts.silencedDoseIds.includes(alert.doseId) && <Pressable accessibilityRole="button"
+                  onPress={() => void silenceDose(alert.doseId)} style={s.silenceButton}>
+                  <BellOff size={16} color={colors.primaryDark}/><Text style={s.silenceText}>Đã nhận cảnh báo · Tắt chuông</Text>
+                </Pressable>}
+                {caregiverAlerts.silencedDoseIds.includes(alert.doseId) && <Text style={s.alertDetail}>Đã tắt chuông cho liều này.</Text>}
               </View>;
             })}
             {data.escalationAlerts.length > 9 && <Text style={s.alertDetail}>Còn {data.escalationAlerts.length - 9} liều khác. Vui lòng mở lịch thuốc để kiểm tra.</Text>}
@@ -291,6 +340,8 @@ const s = StyleSheet.create({
   alertSyncHint:{color:colors.muted,fontSize:12,lineHeight:17},
   urgentLine:{color:"#8F2E22",fontSize:16,lineHeight:23,fontWeight:"800"},
   otherAlertHint:{fontSize:13,lineHeight:19,fontWeight:"700",color:"#8F2E22"},
+  silenceButton:{minHeight:46,flexDirection:"row",alignItems:"center",gap:8,alignSelf:"flex-start",paddingHorizontal:10},
+  silenceText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
   alertActions:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:9},
   callButton:{minHeight:52,paddingHorizontal:16,borderRadius:12,backgroundColor:"#A53527",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
   callText:{fontSize:15,lineHeight:21,fontWeight:"900",color:colors.white},
