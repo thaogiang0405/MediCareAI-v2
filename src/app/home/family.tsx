@@ -197,6 +197,27 @@ export default function FamilyHomeScreen() {
                   onValueChange={() => void caregiverAlerts.toggle()}
                   trackColor={{true:colors.primary}} />
               </View>
+              <View style={s.soundTools}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Thử phát chuông trong 5 giây"
+                  onPress={tryRing} style={({pressed}) => [s.soundTestButton, pressed && s.pressed]}>
+                  <Bell size={17} color={colors.primaryDark}/>
+                  <Text style={s.soundTestText}>Thử chuông 5 giây</Text>
+                </Pressable>
+                {(autoRinging || testRinging) && <Pressable accessibilityRole="button"
+                  accessibilityLabel="Tắt ngay âm thanh đang phát"
+                  onPress={stopCurrentSound} style={({pressed}) => [s.soundStopButton, pressed && s.pressed]}>
+                  <BellOff size={16} color={colors.primaryDark}/>
+                  <Text style={s.soundTestText}>Dừng âm thanh</Text>
+                </Pressable>}
+              </View>
+              {(autoRinging || testRinging) && <Text accessibilityLiveRegion="polite" style={s.audioStatusText}>
+                {audioStatus.playing
+                  ? "Chuông đang phát trên thiết bị. Nhấn Dừng âm thanh để tắt."
+                  : audioStatus.isLoaded
+                    ? "Đang khởi tạo phát chuông. Nếu không nghe, kiểm tra âm lượng phương tiện và đầu ra âm thanh."
+                    : "Đang tải âm báo thử nghiệm…"}
+              </Text>}
+              {!!audioError && <Text style={s.audioErrorText}>{audioError}</Text>}
               {firstAlert ? <>
                 <Text accessibilityLiveRegion="polite" style={s.urgentLine}>
                   {firstAlert.connection.seniorDisplayName || "Người cao tuổi"} chưa xác nhận liều theo lịch {firstAlert.scheduledTime}. Vui lòng liên hệ để kiểm tra và hỗ trợ.
@@ -219,9 +240,14 @@ export default function FamilyHomeScreen() {
                   <BellOff size={17} color={colors.primaryDark}/><Text style={s.silenceText}>Đã nhận cảnh báo · Tắt chuông</Text>
                 </Pressable>}
                 {caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId) && <Text style={s.alertDockHint}>Đã tắt chuông liều này. Việc xác nhận uống thuốc vẫn cần được kiểm tra.</Text>}
-                {data.escalationAlerts.length > 1 && <Text style={s.otherAlertHint}>
-                  Còn {data.escalationAlerts.length - 1} liều cần theo dõi phía dưới.
-                </Text>}
+                {data.escalationAlerts.length > 1 && <>
+                  <Text style={s.otherAlertHint}>Còn {data.escalationAlerts.length - 1} liều cần theo dõi phía dưới.</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Tắt toàn bộ chuông của các liều đang cảnh báo"
+                    onPress={() => void silenceAll()} style={({pressed}) => [s.silenceButton, pressed && s.pressed]}>
+                    <BellOff size={18} color={colors.primaryDark}/>
+                    <Text style={s.silenceText}>Tắt chuông tất cả {data.escalationAlerts.length} liều</Text>
+                  </Pressable>
+                </>}
               </> : <Text style={s.alertDockHint}>
                 {data.scheduleStatus !== "ready"
                   ? "Đang xác minh lịch thuốc và kết nối. Chưa thể kết luận có hay không có cảnh báo."
@@ -404,6 +430,12 @@ const s = StyleSheet.create({
   otherAlertHint:{fontSize:13,lineHeight:19,fontWeight:"700",color:"#8F2E22"},
   silenceButton:{minHeight:46,flexDirection:"row",alignItems:"center",gap:8,alignSelf:"flex-start",paddingHorizontal:10},
   silenceText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
+  soundTools:{flexDirection:"row",gap:8,alignItems:"center",flexWrap:"wrap"},
+  soundTestButton:{minHeight:44,borderRadius:10,borderWidth:1,borderColor:colors.primary,paddingHorizontal:10,backgroundColor:colors.surface,flexDirection:"row",gap:6,alignItems:"center"},
+  soundStopButton:{minHeight:44,borderRadius:10,borderWidth:1,borderColor:colors.primary,paddingHorizontal:10,backgroundColor:"#E3EFF2",flexDirection:"row",gap:6,alignItems:"center"},
+  soundTestText:{color:colors.primaryDark,fontSize:13,lineHeight:20,fontWeight:"800"},
+  audioStatusText:{color:colors.primaryDark,fontSize:13,lineHeight:19,fontWeight:"700"},
+  audioErrorText:{color:"#A03025",fontSize:13,lineHeight:19,fontWeight:"800"},
   alertActions:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:9},
   callButton:{minHeight:52,paddingHorizontal:16,borderRadius:12,backgroundColor:"#A53527",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
   callText:{fontSize:15,lineHeight:21,fontWeight:"900",color:colors.white},
