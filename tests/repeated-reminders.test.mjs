@@ -4,6 +4,7 @@ import {
   doseId, doseTime, repeatedReminderPlan, REMINDER_REPEAT_MS,
   REMINDER_WINDOW_MS, MAX_PENDING_MEDICATION_NOTIFICATIONS,
   TEST_REMINDER_TIMING, PRODUCTION_REMINDER_TIMING, caregiverEscalationPlan,
+  caregiverChimeTimes, CAREGIVER_CHIME_INTERVAL_MS, CAREGIVER_CHIME_COUNT,
 } from "../src/features/medication/schedule.ts";
 
 const date = "2026-12-06";
@@ -119,4 +120,20 @@ test("near-midnight caregiver alert stays within the same Vietnam day", () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].at, doseTime(date,"23:59") + 50_000);
   assert.ok(items[0].at < doseTime("2026-12-07", "00:00"));
+});
+
+test("caregiver receives five bounded chimes after the five senior reminders", () => {
+  const times = caregiverChimeTimes(at + 50_000);
+  assert.deepEqual(times.map(time => time - at), [50, 60, 70, 80, 90].map(v => v * 1000));
+  assert.equal(times.length, CAREGIVER_CHIME_COUNT);
+  assert.equal(times[1] - times[0], CAREGIVER_CHIME_INTERVAL_MS);
+});
+test("caregiver follow-up series stops before the local day changes", () => {
+  const time = doseTime(date, "23:59") + 50_000;
+  assert.deepEqual(caregiverChimeTimes(time), [time]);
+});
+test("invalid caregiver chime count is rejected without an unbounded loop", () => {
+  assert.deepEqual(caregiverChimeTimes(at + 50_000, 1000000), []);
+  assert.deepEqual(caregiverChimeTimes(at + 50_000, 0), []);
+  assert.deepEqual(caregiverChimeTimes(at + 50_000, 5, 0), []);
 });
