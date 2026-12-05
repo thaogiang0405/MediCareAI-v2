@@ -129,8 +129,8 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
   }, [uid, enabled, links, today]);
 
   useEffect(() => {
-    const silencedValues = silenced?.uid === uid ? silenced.values : null;
-    if (!REMINDER_TEST_MODE || !uid || !ready || !silencedValues) return;
+    const silencedValues: Record<string, number> = silenced?.uid === uid ? silenced.values : {};
+    if (!REMINDER_TEST_MODE || !uid || !ready || silenced?.uid !== uid) return;
     let alive = true;
     const check = () => alive && services?.auth.currentUser?.uid === uid;
     const inform = (text: string) => { if (check()) setStatus({ uid, text }); };
