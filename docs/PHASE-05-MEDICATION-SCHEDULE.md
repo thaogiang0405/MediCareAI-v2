@@ -98,3 +98,17 @@ The observed native error was `expo-notifications: Custom sound 'caregiver-alert
 **To test on real devices:** Fetch the staging feature branch, ensure app config includes the WAV, run a native build that includes the plugin (e.g. `npx expo run:android --device` after confirming Android SDK setup on Windows; iOS requires macOS/Xcode or an authorized iOS remote native-build workflow with signing). Install the new 1.0.1 binary on the test device, approve notification permissions and check OS sound settings. A development client compiled before the plugin configuration is **not** a fresh native build even if Metro serves 1.0.1 JS. Confirm lock-screen and terminated-app behavior with a future test dose, never real medication.
 
 The runtime guard is deliberately conservative: custom sound is enabled only for the known bundled 1.0.1 native release. Whenever the app's native version changes, the team must review this policy and native sound packaging together. The fallback prevents the missing-sound request but **cannot make an old binary play a custom tone**.
+
+
+### Fix: missing native custom notification sound (December 5, 2026)
+
+Symptom on a device running Metro/OTA JavaScript against a previous native binary:
+`expo-notifications: Custom sound 'caregiver-alert.wav' not found in native app`.
+
+Cause: the config plugin's `sounds` entry only packages the WAV into a newly compiled native app. Changing `app.json`, checking in the WAV and running `npx expo start --clear` **do not** retrofit an older installed binary. A native version string alone is not proof that the file was actually bundled.
+
+**Safe default implemented in staging:** `EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND=false` (also the implicit default if unset) always chooses `sound: "default"` and the existing high-importance Android default-sound medication channel. The version-gated native WAV is **only** selected if all are true: `EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND=true`, `EXPO_PUBLIC_FIREBASE_MODE=staging` or `emulator`, `Constants.nativeAppVersion === "1.0.1"`, and the app is not Expo Go. Even these checks are not automatic proof of a bundled native resource: enable the flag only **after** installing a freshly compiled, verified development/standalone build that uses the plugin config. In any other case the fallback is the built-in OS sound. When Firebase gives an authoritative schedule, the changed `soundRevision` forces previously queued custom-sound reminders to be canceled and re-created with the default sound.
+
+**Recover an affected device:** update the branch and restart Metro. In local `.env`, set `EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND=false`, preserving any existing `EXPO_PUBLIC_FIREBASE_MODE` and test-mode settings. Open the senior medication schedule with connectivity, turn medication notifications **off then on**, and let it sync new pending notifications. This clears pending custom-sound requests. If the app is offline, the existing policy preserves notifications until an authoritative server snapshot is available; stale requests may persist until you reconnect or explicitly disable reminders.
+
+To validate the **custom** WAV later, create a NEW native development/standalone build using `npx expo run:android` (on a supported Android development machine) or the appropriate signed iOS native-build workflow (on macOS/approved build infrastructure). Expo Go cannot validate the asset. Never enable the flag in an old development client or assume `expo start` is enough. The app still does not implement Clock-style continuous background alarm.
