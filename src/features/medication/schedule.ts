@@ -206,3 +206,21 @@ export function caregiverEscalationPlan(
     .map(dose => ({ dose, at: dose.at + escalationDelayMs }))
     .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
 }
+
+// Staging-only caregiver follow-up chimes. Distinct one-shot OS notifications
+// approximate an alarm while the app is closed; they are NOT continuous audio.
+export const CAREGIVER_CHIME_INTERVAL_MS = 10_000;
+export const CAREGIVER_CHIME_COUNT = 5;
+export const CAREGIVER_FOREGROUND_RING_MS = 60_000;
+export function caregiverChimeTimes(
+  escalationAt: number,
+  count = CAREGIVER_CHIME_COUNT,
+  intervalMs = CAREGIVER_CHIME_INTERVAL_MS,
+): number[] {
+  if (!Number.isFinite(escalationAt) || !Number.isInteger(count) ||
+    count < 1 || count > CAREGIVER_CHIME_COUNT ||
+    !Number.isFinite(intervalMs) || intervalMs <= 0) return [];
+  const day = vietnamDate(escalationAt);
+  return Array.from({ length: count }, (_, i) => escalationAt + i * intervalMs)
+    .filter(at => vietnamDate(at) === day);
+}
