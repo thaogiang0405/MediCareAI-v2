@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { AppState } from "react-native";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { services } from "@/lib/firebase";
-import { buildDoses, repeatedReminderPlan, REMINDER_WINDOW_MS, type Dose } from "./schedule";
+import { buildDoses, repeatedReminderPlan, REMINDER_TEST_MODE, REMINDER_WINDOW_MS, type Dose } from "./schedule";
 import { useScheduleData, useToday } from "./useScheduleData";
 import { confirmScheduledDose } from "./medication";
 import {
@@ -137,13 +137,14 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
       const syncedAt = Date.now();
       setLastSync({ uid, at: syncedAt });
       void AsyncStorage.setItem(syncKey(uid), String(syncedAt)).catch(() => {});
-      giveFeedback("Đã đồng bộ " + count + " thông báo (tối đa 60 thông báo đang chờ trên thiết bị)." + (exact ? "" : " Android chưa cấp quyền báo thức chính xác; giờ nhắc có thể trễ."));
+      giveFeedback((REMINDER_TEST_MODE ? "TEST: 10 giây/lần, tối đa 5 lần. " : "") + "Đã đồng bộ " + count + " thông báo (tối đa 60 thông báo đang chờ trên thiết bị)." + (exact ? "" : " Android chưa cấp quyền báo thức chính xác; giờ nhắc có thể trễ."));
     }
     void sync().catch(() => giveFeedback("Không thể đồng bộ nhắc nhở. Kiểm tra quyền và mở lại ứng dụng."));
     return () => { active = false; };
   }, [uid, enabled, showDetails, medications, logs, today, foreground, snoozedUntil]);
 
   async function snoozeDose(dose: Dose) {
+    if (REMINDER_TEST_MODE) throw new Error("snooze-disabled-in-fast-test");
     if (!uid || !enabled || snoozedUntil === null || !medications || !logs) throw new Error("not-ready");
     if (dose.date !== today || services?.auth.currentUser?.uid !== uid) throw new Error("wrong-dose");
     const current = buildDoses(medications, today).find(item => item.id === dose.id);
