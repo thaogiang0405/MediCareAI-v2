@@ -1,0 +1,82 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  doseId, doseTime, repeatedReminderPlan, REMINDER_REPEAT_MS,
+  REMINDER_WINDOW_MS, MAX_PENDING_MEDICATION_NOTIFICATIONS,
+} from "../src/features/medication/schedule.ts";
+
+const date = "2026-12-06";
+const at = doseTime(date, "08:00");
+const medicine = (id = "medA", time = "08:00") => ({
+  id, ownerUid: "senior-1", name: "Thuốc thử " + id, strengthText: "", dosage: "1",
+  dosageUnit: "viên", directionsText: "", startDate: date, endDate: date,
+  frequency: 1, intakeTimes: [time], status: "active",
+});
+const plan = (medications, now = at - 60_000, confirmed = new Set(), snoozed = {}, limit) =>
+  repeatedReminderPlan(medications, confirmed, snoozed, now, limit);
+
+test("20 independent events every three minutes, never at minute 60", () => {
+  const items = plan([medicine()]);
+  assert.equal(items.length, 20);
+  assert.equal(items[0].at, at);
+  assert.equal(items[1].at - items[0].at, REMINDER_REPEAT_MS);
+  assert.equal(items.at(-1).at, at + 57 * 60_000);
+  assert.equal(items[0].dose.id, doseId("medA", date, "08:00"));
+  assert.ok(items.every(event => event.at < at + REMINDER_WINDOW_MS));
+});
+test("already delivered reminders are not recreated when app resumes", () => {
+  const items = plan([medicine()], at + 4 * 60_000);
+  assert.equal(items[0].at, at + 6 * 60_000);
+  assert.equal(items.length, 18);
+});
+test("confirmed canonical dose never receives a reminder", () => {
+  assert.deepEqual(plan([medicine()], at - 60_000, new Set([doseId("medA", date, "08:00")])), []);
+});
+test("after sixty minutes no additional reminders are scheduled", () => {
+  assert.deepEqual(plan([medicine()], at + REMINDER_WINDOW_MS), []);
+  assert.deepEqual(plan([medicine()], at + REMINDER_WINDOW_MS + 10_000), []);
+});
+test("snooze restarts cadence exactly ten minutes after user action, not from original slot", () => {
+  const id = doseId("medA", date, "08:00");
+  const actionAt = at + 4 * 60_000;
+  const until = actionAt + 10 * 60_000;
+  const items = plan([medicine()], actionAt, new Set(), { [id]: until });
+  assert.equal(items[0].at, until);
+  assert.equal(items[1].at, until + REMINDER_REPEAT_MS);
+  assert.ok(items.every(event => event.at < at + REMINDER_WINDOW_MS));
+  // The snooze remains anchored at 08:14 even if the app reopens after 08:15.
+  const resumed = plan([medicine()], at + 15 * 60_000, new Set(), { [id]: until });
+  assert.equal(resumed[0].at, at + 17 * 60_000);
+});
+test("snooze never extends an expired original reminder window", () => {
+  const id = doseId("medA", date, "08:00");
+  assert.deepEqual(plan([medicine()], at + 55 * 60_000, new Set(), { [id]: at + 65 * 60_000 }), []);
+});
+test("multiple medications at the same time have separate canonical IDs", () => {
+  const items = plan([medicine("medA"), medicine("medB")]);
+  assert.equal(items.length, 40);
+  assert.equal(new Set(items.map(item => item.dose.id)).size, 2);
+  assert.equal(items.filter(item => item.at === at).length, 2);
+  assert.equal(items.filter(item => item.dose.id === doseId("medA", date, "08:00")).length, 20);
+});
+test("bounded plan prioritizes one next event per dose, then repeats", () => {
+  const items = plan([medicine("medA"), medicine("medB")], at - 60_000, new Set(), {}, 3);
+  assert.equal(items.length, 3);
+  assert.equal(items.filter(event => event.at === at).length, 2);
+  assert.equal(items[2].at, at + REMINDER_REPEAT_MS);
+});
+test("different times and end dates never coalesce or repeat past expiry", () => {
+  const items = plan([medicine("medA"), medicine("medB", "08:06")]);
+  assert.equal(items.length, 40);
+  assert.equal(items.filter(item => item.dose.id === doseId("medB", date, "08:06")).length, 20);
+  assert.equal(items.at(-1).at, doseTime(date, "08:06") + 57 * 60_000);
+});
+test("default plan remains safely below the iOS pending request cap", () => {
+  const items = plan(Array.from({length: 10}, (_, i) => medicine("med" + i)));
+  assert.equal(items.length, MAX_PENDING_MEDICATION_NOTIFICATIONS);
+  assert.ok(items.every(item => item.at < item.dose.at + REMINDER_WINDOW_MS));
+});
+test("invalid cap returns no events instead of silently creating extras", () => {
+  assert.deepEqual(plan([medicine()], at - 60_000, new Set(), {}, 0), []);
+  assert.deepEqual(plan([medicine()], at - 60_000, new Set(), {}, -1), []);
+});
