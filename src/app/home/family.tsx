@@ -14,6 +14,7 @@ import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/pho
 import { CAREGIVER_FOREGROUND_RING_MS, REMINDER_TEST_MODE } from "@/features/medication/schedule";
 import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus } from "expo-audio";
 import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
+import { newCaregiverRingDoseIds } from "@/features/medication/caregiverRingPlan";
 
 export default function FamilyHomeScreen() {
   const router = useRouter();
@@ -54,7 +55,7 @@ export default function FamilyHomeScreen() {
   // actually opens this screen, then stop after 60 seconds.
   useEffect(() => {
     if (!REMINDER_TEST_MODE || !caregiverAlerts.enabled || !foreground || !user?.uid || !audibleKey) return;
-    const fresh = audibleKey.split("|").filter(id => !rungSession.current.has(user.uid + ":" + id));
+    const fresh = newCaregiverRingDoseIds(user.uid, audibleKey.split("|"), rungSession.current);
     if (!fresh.length) return;
     const timer = setTimeout(() => {
       fresh.forEach(id => rungSession.current.add(user.uid + ":" + id));
