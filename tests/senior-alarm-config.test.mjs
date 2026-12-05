@@ -46,18 +46,35 @@ test("native version gate matches app config with native notification sound", ()
   assert.equal(app.expo.version, MEDICATION_SOUND_NATIVE_VERSION);
 });
 
-test("Expo Go and old installed native binaries fall back to default OS sound", () => {
-  for (const [version, expoGo] of [[null, false], [undefined, false], ["1.0.0", false], ["1.0.1", true]]) {
+test("custom notification sound is OFF by default even with native version 1.0.1", () => {
+  for (const [version, expoGo] of [[null, false], [undefined, false],
+    ["1.0.0", false], ["1.0.1", false], ["1.0.1", true]]) {
     const policy = medicationSoundPolicy(version, expoGo);
     assert.equal(policy.sound, "default");
     assert.equal(policy.channel, "medication-repeating-v1");
     assert.equal(policy.hasCustomSound, false);
+    assert.equal(policy.revision, "medication-default-v2");
   }
 });
 
-test("freshly built 1.0.1 native app can use custom sound", () => {
-  const policy = medicationSoundPolicy("1.0.1", false);
+test("explicit custom-sound request is ignored in Expo Go and older binaries", () => {
+  for (const [version, expoGo] of [["1.0.1", true], ["1.0.0", false], [null, false]]) {
+    const policy = medicationSoundPolicy(version, expoGo, true);
+    assert.equal(policy.sound, "default");
+    assert.equal(policy.hasCustomSound, false);
+  }
+});
+
+test("a freshly rebuilt 1.0.1 native app can opt in to custom sound after verification", () => {
+  const policy = medicationSoundPolicy("1.0.1", false, true);
   assert.equal(policy.sound, "caregiver-alert.wav");
   assert.equal(policy.channel, "medication-alarm-sound-v2");
   assert.equal(policy.hasCustomSound, true);
+});
+test("notification source requires explicit staging/emulator opt-in for the custom WAV", () => {
+  const source = readFileSync(resolve(root, "src/features/medication/reminders.ts"), "utf8");
+  assert.match(source, /EXPO_PUBLIC_MEDICATION_CUSTOM_SOUND/);
+  assert.match(source, /EXPO_PUBLIC_FIREBASE_MODE === "staging"/);
+  assert.match(source, /EXPO_PUBLIC_FIREBASE_MODE === "emulator"/);
+  assert.match(source, /medicationSoundPolicy\([\s\S]*?verifiedNativeSoundOptIn/);
 });
