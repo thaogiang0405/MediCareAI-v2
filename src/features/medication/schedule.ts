@@ -143,7 +143,7 @@ export function repeatedReminderPlan(
     const snooze = snoozedUntil[dose.id];
     // A snooze restarts the 3-minute cadence at the chosen resume time,
     // but it never extends the original 60-minute deadline.
-    const start = Number.isFinite(snooze) && snooze > now
+    const start = Number.isFinite(snooze) && snooze > dose.at
       ? Math.max(dose.at, snooze)
       : dose.at;
     let added = false;
