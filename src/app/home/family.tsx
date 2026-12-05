@@ -1,18 +1,53 @@
 import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { CheckCircle2, ChevronRight, Clock3, HeartPulse, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Bell, CheckCircle2, ChevronRight, Clock3, HeartPulse, PhoneCall, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
 import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import { useCaregiverDashboardData } from "@/features/dashboard/useCaregiverDashboardData";
 import type { ConnectionRecord } from "@/features/connection/connection";
+import { doc, getDocFromServer } from "firebase/firestore";
+import { services } from "@/lib/firebase";
+import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/phone";
+import { REMINDER_TEST_MODE } from "@/features/medication/schedule";
+import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
 
 export default function FamilyHomeScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
   const data = useCaregiverDashboardData(profile?.role === "family" ? user?.uid ?? "" : "");
+  const caregiverAlerts = useCaregiverAlertSettings();
+  const [phoneBySenior, setPhoneBySenior] = useState<Record<string, string>>({});
+  const seniorIds = [...new Set(data.escalationAlerts.map(item => item.connection.seniorUid))].join("|");
+  useEffect(() => {
+    if (!services || !seniorIds || profile?.role !== "family" || !user?.uid) return;
+    let active = true;
+    const db = services.db;
+    void Promise.all(seniorIds.split("|").map(async seniorUid => {
+      try {
+        // The connected caregiver can read the senior's canonical profile.
+        // Do not rely on an unverified number to launch the phone dialer.
+        const snap = await getDocFromServer(doc(db, "users", seniorUid));
+        const raw = snap.data()?.phoneNumber;
+        const phone = typeof raw === "string" ? normalizePhoneNumber(raw) : "";
+        return [seniorUid, isValidPhoneNumber(phone) ? phone : ""] as const;
+      } catch { return [seniorUid, ""] as const; }
+    })).then(entries => {
+      if (active) setPhoneBySenior(Object.fromEntries(entries));
+    });
+    return () => { active = false; };
+  }, [seniorIds, profile?.role, user?.uid]);
+  async function callSenior(seniorUid: string) {
+    const number = phoneBySenior[seniorUid];
+    if (!number || !isValidPhoneNumber(number)) {
+      Alert.alert("Chưa có số điện thoại", "Không đọc được số điện thoại đã xác minh. Hãy liên hệ người thân bằng cách khác.");
+      return;
+    }
+    try { await Linking.openURL("tel:" + number); }
+    catch { Alert.alert("Không thể mở cuộc gọi", "Vui lòng kiểm tra tính năng gọi điện trên thiết bị."); }
+  }
   if (!user || profile?.role !== "family") return null;
 
   const connections = data.connections;
@@ -47,6 +82,35 @@ export default function FamilyHomeScreen() {
             <Text style={s.greetingTitle}>Xin chào, {profile.fullName.trim() || "bạn"}!</Text>
             <Text style={s.greetingDescription}>Cùng quan tâm và chăm sóc sức khỏe người thân.</Text>
           </View>
+
+          {REMINDER_TEST_MODE && <View style={s.alertCard}>
+            <View style={s.alertHead}><Bell size={23} color="#8A390C"/><Text style={s.alertHeading}>Cảnh báo gọi nhắc · Chế độ test</Text></View>
+            <View style={s.alertHead}>
+              <View style={s.flex}>
+                <Text style={s.alertDetail}>Nhận thông báo trên máy người thân sau 5 mốc nhắc dự kiến (0–40 giây, cảnh báo ở giây 50).</Text>
+                <Text style={s.alertDetail}>Chỉ nhận được khi máy này đã mở ứng dụng, đồng bộ lịch và bật cảnh báo trước đó.</Text>
+              </View>
+              <Switch accessibilityLabel="Bật thông báo thử nghiệm cho người thân" value={caregiverAlerts.enabled}
+                disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
+                onValueChange={() => void caregiverAlerts.toggle()} trackColor={{true:colors.primary}}/>
+            </View>
+            {!!caregiverAlerts.status && <Text style={s.alertDetail}>{caregiverAlerts.status}</Text>}
+            {data.escalationAlerts.length > 0 ? data.escalationAlerts.slice(0, 8).map(alert => {
+              const seniorUid = alert.connection.seniorUid;
+              return <View key={seniorUid+":"+alert.doseId} style={s.alertItem}>
+                <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
+                <Text style={s.alertDetail}>Chưa xác nhận uống thuốc sau 5 mốc nhắc dự kiến. Vui lòng gọi hỏi thăm trước khi ghi nhận.</Text>
+                <View style={s.alertHead}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Gọi nhắc người cao tuổi"
+                    onPress={() => void callSenior(seniorUid)} style={s.callButton}>
+                    <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/medication-schedule", params: { seniorUid } })}
+                    style={s.scheduleLink}><Text style={s.scheduleLinkText}>Xem lịch thuốc</Text></Pressable>
+                </View>
+              </View>;
+            }) : <Text style={s.alertDetail}>Chưa có liều nào đạt mốc 5 lần nhắc mà chưa xác nhận.</Text>}
+          </View>}
 
           <View style={s.card}>
             <View style={s.sectionHeading}>
@@ -170,6 +234,16 @@ function InlineError({message, onRetry}: {message: string; onRetry: () => void})
 }
 
 const s = StyleSheet.create({
+  alertCard:{padding:15,gap:12,borderRadius:17,borderWidth:2,borderColor:"#DCA564",backgroundColor:"#FFF5E8"},
+  alertHead:{flexDirection:"row",alignItems:"center",gap:10,flexWrap:"wrap"},
+  alertHeading:{color:"#74370A",fontSize:18,lineHeight:26,fontWeight:"800",flex:1},
+  alertDetail:{color:"#744215",fontSize:15,lineHeight:22},
+  alertItem:{gap:8,padding:13,borderRadius:12,backgroundColor:"#FFEDD2"},
+  alertPerson:{fontSize:17,fontWeight:"800",color:"#74370A"},
+  callButton:{minHeight:50,paddingHorizontal:15,borderRadius:12,backgroundColor:"#8A390C",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
+  callText:{fontSize:16,fontWeight:"800",color:colors.white},
+  scheduleLink:{minHeight:50,paddingHorizontal:12,justifyContent:"center"},
+  scheduleLinkText:{color:colors.primaryDark,fontSize:15,fontWeight:"800"},
   safe: {flex:1,backgroundColor:colors.background}, shell:{flex:1}, scroll:{flex:1},
   content:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:20,gap:14},
   header:{minHeight:44,flexDirection:"row",alignItems:"center",gap:9},
