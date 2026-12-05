@@ -82,28 +82,39 @@ export default function FamilyHomeScreen() {
             <View style={s.alertTopLine}>
               <View style={s.alertSymbol}><Bell size={22} color={data.escalationAlerts.length ? "#9A2C20" : colors.primaryDark}/></View>
               <View style={s.flex}>
-                <Te          {REMINDER_TEST_MODE && data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
-            <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
-            {data.escalationAlerts.slice(1, 9).map(alert => {
-              const seniorUid = alert.connection.seniorUid;
-              return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
-                <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Chưa xác nhận sau 5 mốc nhắc dự kiến. Gọi để kiểm tra trước khi ghi nhận.</Text>
+                <Text accessibilityRole="header" style={s.alertDockTitle}>CẢNH BÁO UỐNG THUỐC</Text>
+                <Text style={s.alertDockCount}>
+                  {data.escalationAlerts.length ? data.escalationAlerts.length + " liều cần gọi nhắc" : "Theo dõi người cao tuổi"}
+                </Text>
+              </View>
+            </View>
+            {REMINDER_TEST_MODE ? <>
+              <View style={s.alertOptIn}>
+                <Text style={s.alertOptInLabel}>Nhận thông báo thử nghiệm trên máy người thân</Text>
+                <Switch accessibilityLabel="Bật thông báo thử nghiệm cho người thân"
+                  value={caregiverAlerts.enabled}
+                  disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
+                  onValueChange={() => void caregiverAlerts.toggle()}
+                  trackColor={{true:colors.primary}} />
+              </View>
+              {data.escalationAlerts.length > 0 ? <>
+                <Text accessibilityLiveRegion="polite" style={s.urgentLine}>
+                  {data.escalationAlerts[0].connection.seniorDisplayName || "Người cao tuổi"} · Liều {data.escalationAlerts[0].scheduledTime} chưa xác nhận sau 5 mốc nhắc dự kiến.
+                </Text>
                 <View style={s.alertActions}>
-                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
-                    <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Gọi nhắc " + (data.escalationAlerts[0].connection.seniorDisplayName || "người cao tuổi")}
+                    onPress={() => void callSenior(data.escalationAlerts[0].connection.seniorUid)}
+                    style={({pressed}) => [s.callButton, pressed && s.pressed]}>
+                    <PhoneCall size={19} color={colors.white}/>
+                    <Text style={s.callText}>GỌI NHẮC NGAY</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
+                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid:data.escalationAlerts[0].connection.seniorUid}})}
                     style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
                     <Text style={s.scheduleLinkText}>Xem lịch</Text>
                   </Pressable>
                 </View>
-              </View>;
-            })}
-            {data.escalationAlerts.length > 9 && <Text style={s.alertDetail}>Còn {data.escalationAlerts.length - 9} liều khác. Vui lòng mở lịch thuốc để kiểm tra.</Text>}
-          </View>}
-
-- 1} liều cần theo dõi phía dưới.
+                {data.escalationAlerts.length > 1 && <Text style={s.otherAlertHint}>
+                  Còn {data.escalationAlerts.length - 1} liều cần theo dõi phía dưới.
                 </Text>}
               </> : <Text style={s.alertDockHint}>
                 {data.scheduleStatus !== "ready"
@@ -124,33 +135,25 @@ export default function FamilyHomeScreen() {
             <Text style={s.greetingDescription}>Cùng quan tâm và chăm sóc sức khỏe người thân.</Text>
           </View>
 
-          {REMINDER_TEST_MODE && <View style={s.alertCard}>
-            <View style={s.alertHead}><Bell size={23} color="#8A390C"/><Text style={s.alertHeading}>Cảnh báo gọi nhắc · Chế độ test</Text></View>
-            <View style={s.alertHead}>
-              <View style={s.flex}>
-                <Text style={s.alertDetail}>Nhận thông báo trên máy người thân sau 5 mốc nhắc dự kiến (0–40 giây, cảnh báo ở giây 50).</Text>
-                <Text style={s.alertDetail}>Chỉ nhận được khi máy này đã mở ứng dụng, đồng bộ lịch và bật cảnh báo trước đó.</Text>
-              </View>
-              <Switch accessibilityLabel="Bật thông báo thử nghiệm cho người thân" value={caregiverAlerts.enabled}
-                disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
-                onValueChange={() => void caregiverAlerts.toggle()} trackColor={{true:colors.primary}}/>
-            </View>
-            {!!caregiverAlerts.status && <Text style={s.alertDetail}>{caregiverAlerts.status}</Text>}
-            {data.escalationAlerts.length > 0 ? data.escalationAlerts.slice(0, 8).map(alert => {
+          {REMINDER_TEST_MODE && data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
+            <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
+            {data.escalationAlerts.slice(1, 9).map(alert => {
               const seniorUid = alert.connection.seniorUid;
-              return <View key={seniorUid+":"+alert.doseId} style={s.alertItem}>
+              return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
                 <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Chưa xác nhận uống thuốc sau 5 mốc nhắc dự kiến. Vui lòng gọi hỏi thăm trước khi ghi nhận.</Text>
-                <View style={s.alertHead}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Gọi nhắc người cao tuổi"
-                    onPress={() => void callSenior(seniorUid)} style={s.callButton}>
+                <Text style={s.alertDetail}>Chưa xác nhận sau 5 mốc nhắc dự kiến. Gọi để kiểm tra trước khi ghi nhận.</Text>
+                <View style={s.alertActions}>
+                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
                     <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/medication-schedule", params: { seniorUid } })}
-                    style={s.scheduleLink}><Text style={s.scheduleLinkText}>Xem lịch thuốc</Text></Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
+                    style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
+                    <Text style={s.scheduleLinkText}>Xem lịch</Text>
+                  </Pressable>
                 </View>
               </View>;
-            }) : <Text style={s.alertDetail}>Chưa có liều nào đạt mốc 5 lần nhắc mà chưa xác nhận.</Text>}
+            })}
+            {data.escalationAlerts.length > 9 && <Text style={s.alertDetail}>Còn {data.escalationAlerts.length - 9} liều khác. Vui lòng mở lịch thuốc để kiểm tra.</Text>}
           </View>}
 
           <View style={s.card}>
