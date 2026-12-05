@@ -67,7 +67,7 @@ export default function FamilyHomeScreen() {
   return (
     <SafeAreaView style={s.safe} edges={["top", "bottom"]}>
       <View style={s.shell}>
-        <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        <View style={s.topZone}>
           <View style={s.header}>
             <View style={s.brandMark}><Text style={s.brandSymbol}>✚</Text></View>
             <Text style={s.brandName}>MediCare AI</Text>
@@ -78,6 +78,47 @@ export default function FamilyHomeScreen() {
             </Pressable>
           </View>
 
+          <View style={[s.alertDock, data.escalationAlerts.length > 0 && s.alertDockUrgent]}>
+            <View style={s.alertTopLine}>
+              <View style={s.alertSymbol}><Bell size={22} color={data.escalationAlerts.length ? "#9A2C20" : colors.primaryDark}/></View>
+              <View style={s.flex}>
+                <Te          {REMINDER_TEST_MODE && data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
+            <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
+            {data.escalationAlerts.slice(1, 9).map(alert => {
+              const seniorUid = alert.connection.seniorUid;
+              return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
+                <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
+                <Text style={s.alertDetail}>Chưa xác nhận sau 5 mốc nhắc dự kiến. Gọi để kiểm tra trước khi ghi nhận.</Text>
+                <View style={s.alertActions}>
+                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
+                    <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
+                    style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
+                    <Text style={s.scheduleLinkText}>Xem lịch</Text>
+                  </Pressable>
+                </View>
+              </View>;
+            })}
+            {data.escalationAlerts.length > 9 && <Text style={s.alertDetail}>Còn {data.escalationAlerts.length - 9} liều khác. Vui lòng mở lịch thuốc để kiểm tra.</Text>}
+          </View>}
+
+- 1} liều cần theo dõi phía dưới.
+                </Text>}
+              </> : <Text style={s.alertDockHint}>
+                {data.scheduleStatus !== "ready"
+                  ? "Đang xác minh lịch thuốc và kết nối. Chưa thể kết luận có hay không có cảnh báo."
+                  : caregiverAlerts.enabled
+                    ? "Chưa có liều nào đạt mốc cần gọi nhắc."
+                    : "Bật công tắc ở trên để nhận thông báo thử nghiệm trên điện thoại này."}
+              </Text>}
+              {!!caregiverAlerts.status && <Text style={s.alertSyncHint} numberOfLines={2}>{caregiverAlerts.status}</Text>}
+            </> : <Text style={s.alertDockHint}>
+              Chế độ cảnh báo thử nghiệm chưa bật trong bản ứng dụng này. Bật EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE=true ở môi trường staging/emulator để kiểm thử.
+            </Text>}
+          </View>
+        </View>
+        <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
           <View style={s.greeting}>
             <Text style={s.greetingTitle}>Xin chào, {profile.fullName.trim() || "bạn"}!</Text>
             <Text style={s.greetingDescription}>Cùng quan tâm và chăm sóc sức khỏe người thân.</Text>
@@ -234,16 +275,29 @@ function InlineError({message, onRetry}: {message: string; onRetry: () => void})
 }
 
 const s = StyleSheet.create({
-  alertCard:{padding:15,gap:12,borderRadius:17,borderWidth:2,borderColor:"#DCA564",backgroundColor:"#FFF5E8"},
-  alertHead:{flexDirection:"row",alignItems:"center",gap:10,flexWrap:"wrap"},
-  alertHeading:{color:"#74370A",fontSize:18,lineHeight:26,fontWeight:"800",flex:1},
-  alertDetail:{color:"#744215",fontSize:15,lineHeight:22},
-  alertItem:{gap:8,padding:13,borderRadius:12,backgroundColor:"#FFEDD2"},
-  alertPerson:{fontSize:17,fontWeight:"800",color:"#74370A"},
-  callButton:{minHeight:50,paddingHorizontal:15,borderRadius:12,backgroundColor:"#8A390C",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
-  callText:{fontSize:16,fontWeight:"800",color:colors.white},
-  scheduleLink:{minHeight:50,paddingHorizontal:12,justifyContent:"center"},
-  scheduleLinkText:{color:colors.primaryDark,fontSize:15,fontWeight:"800"},
+  topZone:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:11,gap:10},
+  alertDock:{padding:14,borderRadius:17,borderWidth:1.6,borderColor:"#A3CCD4",backgroundColor:"#F0F8FA",gap:9},
+  alertDockUrgent:{borderColor:"#D45D4C",backgroundColor:"#FFF0ED",borderWidth:2},
+  alertTopLine:{flexDirection:"row",alignItems:"center",gap:11},
+  alertSymbol:{width:42,height:42,borderRadius:13,backgroundColor:"#E4F1F3",alignItems:"center",justifyContent:"center"},
+  alertDockTitle:{color:colors.primaryDark,fontSize:17,lineHeight:24,fontWeight:"900"},
+  alertDockCount:{color:colors.text,fontSize:16,lineHeight:22,fontWeight:"800"},
+  alertOptIn:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
+  alertOptInLabel:{color:colors.text,fontSize:14,lineHeight:20,fontWeight:"700",flex:1},
+  alertDockHint:{color:colors.muted,fontSize:14,lineHeight:20},
+  alertSyncHint:{color:colors.muted,fontSize:12,lineHeight:17},
+  urgentLine:{color:"#8F2E22",fontSize:16,lineHeight:23,fontWeight:"800"},
+  otherAlertHint:{fontSize:13,lineHeight:19,fontWeight:"700",color:"#8F2E22"},
+  alertActions:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:9},
+  callButton:{minHeight:52,paddingHorizontal:16,borderRadius:12,backgroundColor:"#A53527",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
+  callText:{fontSize:15,lineHeight:21,fontWeight:"900",color:colors.white},
+  scheduleLink:{minHeight:52,paddingHorizontal:13,borderRadius:12,borderWidth:1,borderColor:colors.primary,justifyContent:"center",backgroundColor:colors.surface},
+  scheduleLinkText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
+  extraAlertsCard:{padding:14,borderRadius:16,borderWidth:1,borderColor:"#D45D4C",backgroundColor:"#FFF4F0",gap:12},
+  extraAlertsTitle:{fontSize:18,fontWeight:"900",color:"#8F2E22"},
+  alertDetail:{color:"#73452B",fontSize:14,lineHeight:21},
+  alertItem:{gap:8,padding:13,borderRadius:12,backgroundColor:"#FFE4DC"},
+  alertPerson:{fontSize:16,lineHeight:23,fontWeight:"800",color:"#8F2E22"},
   safe: {flex:1,backgroundColor:colors.background}, shell:{flex:1}, scroll:{flex:1},
   content:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:20,gap:14},
   header:{minHeight:44,flexDirection:"row",alignItems:"center",gap:9},
