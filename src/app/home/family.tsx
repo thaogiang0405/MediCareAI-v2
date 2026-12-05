@@ -74,7 +74,8 @@ export default function FamilyHomeScreen() {
       player.pause();
       return;
     }
-    if (!audioStatus.isLoaded) return;
+    // Start playback even before isLoaded: native players may begin loading
+    // the asset on play(). Retry after isLoaded changes if needed.
     let active = true;
     void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false })
       .then(() => {
