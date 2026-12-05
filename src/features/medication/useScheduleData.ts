@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { watchDailyIntake, watchScheduleMedications, type MedicationIntakeLogRecord } from "./medication";
-import { vietnamDate, type ScheduleMedication } from "./schedule";
+import { REMINDER_TEST_MODE, vietnamDate, type ScheduleMedication } from "./schedule";
 
 export function useClock() {
   const [now, setNow] = useState(Date.now);
