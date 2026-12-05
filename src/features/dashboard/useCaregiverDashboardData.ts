@@ -3,14 +3,14 @@ import { connectionErrorMessage, watchConnections, type ConnectionRecord } from 
 import {
   watchDailyIntake, watchScheduleMedications, type MedicationIntakeLogRecord,
 } from "@/features/medication/medication";
-import { buildDoses, vietnamDate, type ScheduleMedication } from "@/features/medication/schedule";
+import { buildDoses, caregiverEscalationPlan, REMINDER_TEST_MODE, vietnamDate, type ScheduleMedication } from "@/features/medication/schedule";
 import { useClock } from "@/features/medication/useScheduleData";
 import { summarizeCaregiverSchedule } from "./caregiverDashboard";
 
 type SeniorScheduleState =
   | { status: "loading" }
   | { status: "error" }
-  | ({ status: "ready"; incompleteMedications: number } & ReturnType<typeof summarizeCaregiverSchedule>);
+  | ({ status: "ready"; incompleteMedications: number; medications: ScheduleMedication[]; logs: MedicationIntakeLogRecord[] } & ReturnType<typeof summarizeCaregiverSchedule>);
 
 export type CaregiverScheduleStatus = "loading" | "ready" | "error";
 
@@ -19,7 +19,8 @@ export function useCaregiverDashboardData(uid: string) {
   const scope = uid + ":" + retryCount;
   const [connectionSnapshot, setConnectionSnapshot] = useState<{scope: string; items: ConnectionRecord[] | null; error: string} | null>(null);
   const [scheduleSnapshot, setScheduleSnapshot] = useState<{connections: ConnectionRecord[]; date: string; items: Record<string, SeniorScheduleState>} | null>(null);
-  const today = vietnamDate(useClock());
+  const now = useClock();
+  const today = vietnamDate(now);
   const connections = uid && connectionSnapshot?.scope === scope ? connectionSnapshot.items : null;
   const connectionError = uid && connectionSnapshot?.scope === scope ? connectionSnapshot.error : "";
   const scheduleBySenior = scheduleSnapshot && scheduleSnapshot.connections === connections && scheduleSnapshot.date === today ? scheduleSnapshot.items : {};
@@ -57,7 +58,7 @@ export function useCaregiverDashboardData(uid: string) {
         let next: SeniorScheduleState;
         if (medicationFailed || intakeFailed) next = { status: "error" };
         else if (medications !== null && logs !== null) {
-          next = { status: "ready", incompleteMedications, ...summarizeCaregiverSchedule(buildDoses(medications, today), logs, today) };
+          next = { status: "ready", incompleteMedications, medications, logs, ...summarizeCaregiverSchedule(buildDoses(medications, today), logs, today) };
         } else next = { status: "loading" };
         setScheduleSnapshot(current => ({
           connections,
@@ -120,7 +121,22 @@ export function useCaregiverDashboardData(uid: string) {
       ?? { totalDoses: 0, confirmedDoses: 0, unconfirmedDoses: 0, incompleteMedications: 0 }
     : null;
 
+  const escalationAlerts = REMINDER_TEST_MODE && connections
+    ? connections.flatMap(connection => {
+      const value = scheduleBySenior[connection.seniorUid];
+      if (value?.status !== "ready") return [];
+      const confirmed = new Set(value.logs.filter(log => log.scheduledDate === today).map(log => log.id));
+      return caregiverEscalationPlan(value.medications, confirmed, now)
+        .filter(event => event.at <= now)
+        .map(event => ({
+          connection, doseId: event.dose.id, medicationName: event.dose.medication.name,
+          scheduledTime: event.dose.time, escalatedAt: event.at,
+        }));
+    }).sort((a,b) => a.escalatedAt - b.escalatedAt)
+    : [];
+
   return {
+    escalationAlerts,
     connections,
     connectionError,
     scheduleStatus,
