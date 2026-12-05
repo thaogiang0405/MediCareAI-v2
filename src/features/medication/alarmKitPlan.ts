@@ -1,4 +1,4 @@
-import { buildDoses, shiftDate, vietnamDate, type Dose, type ScheduleMedication } from "./schedule";
+import { buildDoses, shiftDate, vietnamDate, type Dose, type ScheduleMedication } from "./schedule.ts";
 
 export const MAX_PENDING_ALARMKIT = 32;
 export type MedicationSystemAlarm = { dose: Dose; at: number };
