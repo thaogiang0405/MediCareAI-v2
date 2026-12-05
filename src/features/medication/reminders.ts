@@ -180,3 +180,98 @@ export function reconcileMedicationReminders(
 export function clearMedicationReminders() {
   return reconcileMedicationReminders("", []);
 }
+
+
+// Caregiver alerts are LOCAL notifications on the connected family device.
+// They cannot wake an unregistered/offline caregiver device remotely.
+// The authoritative shared Firestore schedule and intake logs determine state.
+const caregiverNamespace = "medicare-ai-v2-caregiver-test-alert";
+const caregiverChannel = "medication-family-test-v1";
+
+export type CaregiverAlertRequest = {
+  seniorUid: string;
+  seniorName: string;
+  doseId: string;
+  scheduledTime: string;
+  at: number;
+};
+
+export async function caregiverNotificationPermission(ask = false): Promise<boolean> {
+  if (!supportsReminders) return false;
+  const Notifications = await loadNotifications();
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync(caregiverChannel, {
+      name: "Cảnh báo người thân (kiểm thử)",
+      importance: Notifications.AndroidImportance.HIGH,
+      sound: "default",
+      vibrationPattern: [0, 400, 200, 400],
+      enableVibrate: true,
+    });
+  }
+  let permission = await Notifications.getPermissionsAsync();
+  if (ask && !permission.granted && permission.canAskAgain) {
+    permission = await Notifications.requestPermissionsAsync();
+  }
+  return permission.granted;
+}
+
+function caregiverRequestId(familyUid: string, item: CaregiverAlertRequest) {
+  return caregiverNamespace + ":" + familyUid + ":" + item.seniorUid + ":" + item.doseId + ":" + item.at;
+}
+export function reconcileCaregiverAlerts(
+  familyUid: string,
+  alerts: readonly CaregiverAlertRequest[] | null,
+  active: () => boolean = () => true,
+) {
+  return serial(async () => {
+    if (!supportsReminders || !active()) return 0;
+    const Notifications = await loadNotifications();
+    const scheduled = (await Notifications.getAllScheduledNotificationsAsync())
+      .filter(item => item.content.data?.namespace === caregiverNamespace);
+    // Keep a margin below iOS's 64 pending notification request ceiling.
+    const desired = alerts === null ? null : new Map(
+      [...alerts].sort((a, b) => a.at - b.at)
+        .filter(item => item.at > Date.now() + 1000)
+        .slice(0, 60)
+        .map(item => [caregiverRequestId(familyUid, item), item]));
+    const existing = new Set<string>();
+    for (const item of scheduled) {
+      if (!active()) return 0;
+      const keep = item.content.data?.familyUid === familyUid
+        && (desired === null || desired.has(item.identifier));
+      if (keep) existing.add(item.identifier);
+      else await Notifications.cancelScheduledNotificationAsync(item.identifier);
+    }
+    if (desired === null || !familyUid) return 0;
+    let count = 0;
+    for (const [identifier, item] of desired) {
+      if (!active()) return count;
+      if (item.at <= Date.now() + 1000) continue;
+      if (!existing.has(identifier)) {
+        await Notifications.scheduleNotificationAsync({
+          identifier,
+          content: {
+            title: "Người thân cần được gọi nhắc",
+            body: "Đã đến mốc 5 lần nhắc thuốc dự kiến nhưng chưa có xác nhận. Mở MediCare AI để gọi kiểm tra.",
+            data: {
+              namespace: caregiverNamespace,
+              familyUid, seniorUid: item.seniorUid,
+              doseId: item.doseId, at: item.at,
+            },
+            sound: "default",
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: new Date(item.at),
+            channelId: caregiverChannel,
+          },
+        });
+      }
+      count++;
+    }
+    return count;
+  });
+}
+export function clearCaregiverAlerts() {
+  return reconcileCaregiverAlerts("", []);
+}
