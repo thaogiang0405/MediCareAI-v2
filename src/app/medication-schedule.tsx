@@ -12,7 +12,7 @@ import {colors} from "@/theme";
 import CaregiverBottomNav from "@/features/dashboard/CaregiverBottomNav";
 import {Calendar} from "@/features/medication/MedicationPanel";
 import {confirmScheduledDose,type MedicationIntakeLogRecord} from "@/features/medication/medication";
-import {buildDoses,doseStatus,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
+import {buildDoses,doseStatus,REMINDER_TEST_MODE,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
 import {useClock,useScheduleData} from "@/features/medication/useScheduleData";
 import {useReminderSettings} from "@/features/medication/ReminderProvider";
 const dateLabel=(date:string)=>date.split("-").reverse().join("/");
@@ -141,7 +141,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         <View style={[s.card,s.stats]}>{[[doses.length,"Tổng liều"],[count,"Đã uống"],[overdue,"Quá giờ chưa xác nhận"]].map(([n,label])=><View key={label} style={s.metric}><Text style={s.number}>{n}</Text><Text style={s.metricLabel}>{label}</Text></View>)}</View>
         {!family&&date===today&&dueNow>0&&<View style={s.dueWarning}>
           <Text style={s.dueTitle}>Có {dueNow} liều thuốc đến giờ nhưng chưa xác nhận</Text>
-          <Text style={s.dueCopy}>Hãy chỉ xác nhận khi thuốc thực tế đã uống. Bạn có thể hoãn nhắc 10 phút.</Text>
+          <Text style={s.dueCopy}>Hãy chỉ xác nhận khi thuốc thực tế đã uống. {REMINDER_TEST_MODE?"Sau 5 mốc nhắc dự kiến, người thân có thể nhận cảnh báo gọi kiểm tra.":"Bạn có thể hoãn nhắc 10 phút."}</Text>
         </View>}
         {incomplete>0&&<Text style={s.warning}>{incomplete} thuốc đang dùng chưa đủ thông tin lịch hoặc liều lượng hợp lệ. Cập nhật thuốc theo chỉ định chuyên môn.</Text>}
         {!family&&date===today&&<Action primary label={speaking?"■  Dừng đọc":"▷  Đọc lịch hôm nay"} onPress={()=>void speak()}/>}
@@ -162,7 +162,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
               {!log&&!!m.directionsText&&<><Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===dose.id}} onPress={()=>setExpanded(v=>v===dose.id?null:dose.id)} style={s.detailButton}><Text style={s.buttonText}>{expanded===dose.id?"Ẩn hướng dẫn":"Xem hướng dẫn sử dụng"}</Text></Pressable>{expanded===dose.id&&<Text style={s.muted}>{m.directionsText}</Text>}</>}
               {log?<Text style={s.muted}>Ghi nhận: {recorder(log,profile,uid,name)}</Text>:date===today&&(status==="Đến giờ uống"||status==="Quá giờ — chưa xác nhận")&&<>
                 <Action primary disabled={busy} label={busy?"Đang xử lý...":"✓  Xác nhận đã uống"} onPress={()=>confirm(dose)}/>
-                {!family&&status==="Đến giờ uống"&&reminders.enabled&&<Action disabled={busy} label="◷  Nhắc lại sau 10 phút" onPress={()=>snooze(dose)}/>}
+                {!family&&!REMINDER_TEST_MODE&&status==="Đến giờ uống"&&reminders.enabled&&<Action disabled={busy} label="◷  Nhắc lại sau 10 phút" onPress={()=>snooze(dose)}/>}
               </>}
             </View>
           </View>;
@@ -183,6 +183,10 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
         </View>
         <Switch accessibilityLabel="Bật hoặc tắt nhắc uống thuốc" value={reminders.enabled} disabled={reminders.busy||!reminders.supported} onValueChange={()=>void reminders.toggle()} trackColor={{true:colors.primary}}/>
       </View>
+      {REMINDER_TEST_MODE&&<View style={s.dueWarning}>
+        <Text style={s.dueTitle}>CHẾ ĐỘ KIỂM THỬ · 10 GIÂY/LẦN</Text>
+        <Text style={s.dueCopy}>5 mốc nhắc dự kiến: 0, 10, 20, 30, 40 giây. Đến giây 50 nếu chưa xác nhận, máy người thân đã bật cảnh báo sẽ được nhắc gọi. Không dùng cho thuốc thật.</Text>
+      </View>}
       <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Mặc định nội dung trên màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
       <View style={s.row}>
         <Text style={[s.muted,s.flex]}>Hiện tên thuốc và liều dùng trong thông báo (có thể xuất hiện trên màn hình khóa)</Text>
