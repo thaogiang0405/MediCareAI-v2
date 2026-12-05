@@ -113,7 +113,10 @@ test("caregiver alerts for concurrent medicines do not share a dose ID", () => {
   assert.equal(new Set(alerts.map(a => a.dose.id)).size, 2);
   assert.ok(alerts.every(a => a.at === at + 50_000));
 });
-test("late-night doses never escalate after today's Firestore confirmation cutoff", () => {
+test("near-midnight caregiver alert stays within the same Vietnam day", () => {
   const late = medicine("night", "23:59");
-  assert.deepEqual(caregiverEscalationPlan([late], new Set(), doseTime(date,"23:59"), TEST_REMINDER_TIMING), []);
+  const items = caregiverEscalationPlan([late], new Set(), doseTime(date,"23:59"), TEST_REMINDER_TIMING);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].at, doseTime(date,"23:59") + 50_000);
+  assert.ok(items[0].at < doseTime("2026-12-07", "00:00"));
 });
