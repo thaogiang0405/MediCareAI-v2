@@ -18,11 +18,12 @@ type CaregiverAlertSettings = {
   status: string;
   silencedDoseIds: readonly string[];
   silenceDose: (doseId: string) => Promise<void>;
+  silenceDoses: (doseIds: readonly string[]) => Promise<void>;
   toggle: () => Promise<void>;
 };
 const Context = createContext<CaregiverAlertSettings>({
   supported: false, enabled: false, busy: false, status: "", silencedDoseIds: [],
-  silenceDose: async () => {}, toggle: async () => {},
+  silenceDose: async () => {}, silenceDoses: async () => {}, toggle: async () => {},
 });
 const key = (uid: string) => "medicare-caregiver-test-alerts:" + uid;
 const mutedKey = (uid: string) => "medicare-caregiver-test-silenced:" + uid;
@@ -171,18 +172,32 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; };
   }, [uid, ready, enabled, links, records, today, silenced]);
 
-  async function silenceDose(doseId: string) {
-    if (!REMINDER_TEST_MODE || !valid() || silenced?.uid !== uid || !doseId.startsWith("dose_")) return;
+  async function silenceDoses(doseIds: readonly string[]) {
+    if (!REMINDER_TEST_MODE || !valid() || silenced?.uid !== uid) return;
+    const selected = [...new Set(doseIds)].filter(id => id.startsWith("dose_"));
+    if (!selected.length) return;
     const now = Date.now();
+    // One storage transaction for a batch: concurrent per-dose writes would
+    // overwrite each other and allow already-muted chimes to be rescheduled.
     const next = Object.fromEntries(
-      Object.entries({ ...silenced.values, [doseId]: now })
+      Object.entries({ ...silenced.values, ...Object.fromEntries(selected.map(id => [id, now])) })
         .filter(([, timestamp]) => timestamp > now - 2 * DAY_MS).slice(-100),
     );
     await AsyncStorage.setItem(mutedKey(uid), JSON.stringify(next));
     if (!valid()) return;
     setSilenced({ uid, values: next });
-    await silenceCaregiverDoseNotifications(uid, doseId);
-    if (valid()) setStatus({ uid, text: "Đã tắt chuông cho liều này. Trạng thái chưa xác nhận vẫn được giữ để tiếp tục theo dõi." });
+    for (const id of selected) {
+      if (!valid()) return;
+      await silenceCaregiverDoseNotifications(uid, id);
+    }
+    if (valid()) setStatus({
+      uid, text: selected.length === 1
+        ? "Đã tắt âm báo cho liều này. Trạng thái chưa xác nhận vẫn được giữ."
+        : "Đã tắt âm báo cho " + selected.length + " liều. Hãy tiếp tục kiểm tra những liều chưa xác nhận.",
+    });
+  }
+  async function silenceDose(doseId: string) {
+    await silenceDoses([doseId]);
   }
 
   async function toggle() {
@@ -209,7 +224,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
     enabled, busy: busy || !ready,
     status: status?.uid === uid ? status.text : "",
     silencedDoseIds: silenced?.uid === uid ? Object.keys(silenced.values) : [],
-    silenceDose, toggle,
+    silenceDose, silenceDoses, toggle,
   }}>{children}</Context.Provider>;
 }
 export function useCaregiverAlertSettings() { return useContext(Context); }
