@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Pill } from "lucide-react-native";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
-import { buildDoses, vietnamDate } from "./schedule";
+import { buildDoses, REMINDER_TEST_MODE, vietnamDate } from "./schedule";
 import { useClock, useScheduleData } from "./useScheduleData";
 
 export default function ScheduleHomeCard() {
@@ -58,7 +58,7 @@ export default function ScheduleHomeCard() {
 
             {dueNow > 0 && <View style={{padding:12,borderRadius:12,backgroundColor:"#FFF0DA",gap:4}}>
               <Text style={{fontSize:17,fontWeight:"800",color:"#75430B"}}>Có {dueNow} liều thuốc đến giờ chưa xác nhận</Text>
-              <Text style={{fontSize:15,lineHeight:21,color:"#75430B"}}>Mở lịch thuốc để xác nhận đã uống hoặc hoãn nhắc 10 phút.</Text>
+              <Text style={{fontSize:15,lineHeight:21,color:"#75430B"}}>Mở lịch thuốc để xác nhận đã uống{REMINDER_TEST_MODE ? ". Test: 5 lần nhắc cách nhau 10 giây." : " hoặc hoãn nhắc 10 phút."}</Text>
             </View>}
             {nextDose ? (
               <View style={styles.nextDose}>
