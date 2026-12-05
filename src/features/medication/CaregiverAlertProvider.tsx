@@ -3,10 +3,10 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useAuth } from "@/features/auth/AuthProvider";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
 import { watchDailyIntake, watchScheduleMedications, type MedicationIntakeLogRecord } from "./medication";
-import { caregiverEscalationPlan, REMINDER_TEST_MODE, vietnamDate, type ScheduleMedication } from "./schedule";
+import { caregiverEscalationPlan, DAY_MS, REMINDER_TEST_MODE, type ScheduleMedication } from "./schedule";
 import {
   caregiverNotificationPermission, clearCaregiverAlerts, reconcileCaregiverAlerts,
-  supportsReminders, type CaregiverAlertRequest,
+  silenceCaregiverDoseNotifications, supportsReminders, type CaregiverAlertRequest,
 } from "./reminders";
 import { services } from "@/lib/firebase";
 import { useToday } from "./useScheduleData";
@@ -16,12 +16,27 @@ type CaregiverAlertSettings = {
   enabled: boolean;
   busy: boolean;
   status: string;
+  silencedDoseIds: readonly string[];
+  silenceDose: (doseId: string) => Promise<void>;
   toggle: () => Promise<void>;
 };
 const Context = createContext<CaregiverAlertSettings>({
-  supported: false, enabled: false, busy: false, status: "", toggle: async () => {},
+  supported: false, enabled: false, busy: false, status: "", silencedDoseIds: [],
+  silenceDose: async () => {}, toggle: async () => {},
 });
 const key = (uid: string) => "medicare-caregiver-test-alerts:" + uid;
+const mutedKey = (uid: string) => "medicare-caregiver-test-silenced:" + uid;
+function readMuted(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(value).filter(([id, timestamp]) =>
+      id.startsWith("dose_") && typeof timestamp === "number" && Number.isFinite(timestamp)
+      && timestamp > now - 2 * DAY_MS && timestamp <= now));
+  } catch { return {}; }
+}
 
 type SeniorData = {
   connection: ConnectionRecord;
@@ -34,6 +49,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
   const uid = session.status === "ready" && session.profile?.role === "family" ? session.user?.uid ?? "" : "";
   const today = useToday();
   const [pref, setPref] = useState<{ uid: string; enabled: boolean } | null>(null);
+  const [silenced, setSilenced] = useState<{uid: string; values: Record<string, number>} | null>(null);
   const [connections, setConnections] = useState<{ uid: string; items: ConnectionRecord[] } | null>(null);
   const [records, setRecords] = useState<{ uid: string; date: string; items: Record<string, SeniorData> } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,11 +64,15 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
       return;
     }
     let alive = true;
-    void AsyncStorage.getItem(key(uid)).then(raw => {
-      if (alive && valid()) setPref({ uid, enabled: raw === "true" });
+    void AsyncStorage.multiGet([key(uid), mutedKey(uid)]).then(entries => {
+      if (alive && valid()) {
+        setPref({ uid, enabled: entries[0]?.[1] === "true" });
+        setSilenced({ uid, values: readMuted(entries[1]?.[1] ?? null) });
+      }
     }).catch(() => {
       if (alive && valid()) {
         setPref({ uid, enabled: false });
+        setSilenced({ uid, values: {} });
         setStatus({ uid, text: "Chưa đọc được cài đặt cảnh báo người thân." });
       }
     });
@@ -109,7 +129,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
   }, [uid, enabled, links, today]);
 
   useEffect(() => {
-    if (!REMINDER_TEST_MODE || !uid || !ready) return;
+    if (!REMINDER_TEST_MODE || !uid || !ready || silenced?.uid !== uid) return;
     let alive = true;
     const check = () => alive && services?.auth.currentUser?.uid === uid;
     const inform = (text: string) => { if (check()) setStatus({ uid, text }); };
@@ -133,6 +153,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
         }
         const confirmed = new Set(entry.logs.filter(log => log.scheduledDate === today).map(log => log.id));
         for (const candidate of caregiverEscalationPlan(entry.medications, confirmed)) {
+          if (silenced.values[candidate.dose.id]) continue;
           all.push({
             seniorUid: connection.seniorUid,
             seniorName: connection.seniorDisplayName,
@@ -143,11 +164,25 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
         }
       }
       await reconcileCaregiverAlerts(uid, all, check);
-      inform("Đã lập cảnh báo trên máy này cho các liều chưa xác nhận (mốc +50 giây).");
+      inform("Đã lập cảnh báo thử nghiệm: tối đa 5 hồi chuông, cách nhau 10 giây, từ mốc +50 giây. Có thể tắt chuông cho từng liều.");
     }
     void sync().catch(() => inform("Không thể lên lịch cảnh báo. Hãy kiểm tra quyền thông báo và kết nối."));
     return () => { alive = false; };
-  }, [uid, ready, enabled, links, records, today]);
+  }, [uid, ready, enabled, links, records, today, silenced]);
+
+  async function silenceDose(doseId: string) {
+    if (!REMINDER_TEST_MODE || !valid() || silenced?.uid !== uid || !doseId.startsWith("dose_")) return;
+    const now = Date.now();
+    const next = Object.fromEntries(
+      Object.entries({ ...silenced.values, [doseId]: now })
+        .filter(([, timestamp]) => timestamp > now - 2 * DAY_MS).slice(-100),
+    );
+    await AsyncStorage.setItem(mutedKey(uid), JSON.stringify(next));
+    if (!valid()) return;
+    setSilenced({ uid, values: next });
+    await silenceCaregiverDoseNotifications(uid, doseId);
+    if (valid()) setStatus({ uid, text: "Đã tắt chuông cho liều này. Trạng thái chưa xác nhận vẫn được giữ để tiếp tục theo dõi." });
+  }
 
   async function toggle() {
     if (!valid() || !ready || busy || !REMINDER_TEST_MODE || !supportsReminders) return;
@@ -172,7 +207,8 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
     supported: REMINDER_TEST_MODE && supportsReminders,
     enabled, busy: busy || !ready,
     status: status?.uid === uid ? status.text : "",
-    toggle,
+    silencedDoseIds: silenced?.uid === uid ? Object.keys(silenced.values) : [],
+    silenceDose, toggle,
   }}>{children}</Context.Provider>;
 }
 export function useCaregiverAlertSettings() { return useContext(Context); }
