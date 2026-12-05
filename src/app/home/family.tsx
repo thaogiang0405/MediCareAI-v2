@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Bell, BellOff, CheckCircle2, ChevronRight, Clock3, HeartPulse, PhoneCall, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,8 +12,7 @@ import { doc, getDocFromServer } from "firebase/firestore";
 import { services } from "@/lib/firebase";
 import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/phone";
 import { CAREGIVER_FOREGROUND_RING_MS, REMINDER_TEST_MODE } from "@/features/medication/schedule";
-import { useClock } from "@/features/medication/useScheduleData";
-import { setAudioModeAsync, useAudioPlaylist } from "expo-audio";
+import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus } from "expo-audio";
 import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
 
 export default function FamilyHomeScreen() {
@@ -21,37 +20,101 @@ export default function FamilyHomeScreen() {
   const { user, profile } = useAuth();
   const data = useCaregiverDashboardData(profile?.role === "family" ? user?.uid ?? "" : "");
   const caregiverAlerts = useCaregiverAlertSettings();
-  const now = useClock();
-  const player = useAudioPlaylist({ sources: [require("../../../assets/sounds/caregiver-alert.wav")], loop: "single" });
-  const [foreground, setForeground] = useState(AppState.currentState === "active");
+  const player = useAudioPlaylist({
+    sources: [require("../../../assets/sounds/caregiver-alert.wav")], loop: "single",
+  });
+  const audioStatus = useAudioPlaylistStatus(player);
+  const [foreground, setForeground] = useState(AppState.currentState !== "background");
+  const [autoRinging, setAutoRinging] = useState(false);
+  const [testRinging, setTestRinging] = useState(false);
+  const [audioError, setAudioError] = useState("");
+  const rungSession = useRef(new Set<string>());
+  const autoStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const testStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertItems = [...data.escalationAlerts].sort((a,b) =>
     Number(caregiverAlerts.silencedDoseIds.includes(a.doseId)) -
     Number(caregiverAlerts.silencedDoseIds.includes(b.doseId)) ||
     a.escalatedAt - b.escalatedAt);
   const firstAlert = alertItems[0];
-  const sounding = REMINDER_TEST_MODE && caregiverAlerts.enabled && foreground
-    ? alertItems.find(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId)
-      && now >= item.escalatedAt && now < item.escalatedAt + CAREGIVER_FOREGROUND_RING_MS)
-    : undefined;
-  const soundingId = sounding?.doseId ?? null;
+  const audibleKey = alertItems
+    .filter(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId))
+    .map(item => item.doseId).sort().join("|");
+  const shouldPlay = REMINDER_TEST_MODE && foreground &&
+    (testRinging || (caregiverAlerts.enabled && autoRinging && !!audibleKey));
+
   useEffect(() => {
     if (!REMINDER_TEST_MODE) return;
     const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
     return () => subscription.remove();
   }, []);
+
+  // The original implementation compared 'now' to the dose's T+50-second
+  // timestamp. Reopening the app later in the day therefore showed a red
+  // alert but never rang. Ring once per newly observed batch when a caregiver
+  // actually opens this screen, then stop after 60 seconds.
   useEffect(() => {
-    if (!REMINDER_TEST_MODE) return;
-    void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {});
-  }, [player]);
+    if (!REMINDER_TEST_MODE || !caregiverAlerts.enabled || !foreground || !user?.uid || !audibleKey) return;
+    const fresh = audibleKey.split("|").filter(id => !rungSession.current.has(user.uid + ":" + id));
+    if (!fresh.length) return;
+    const timer = setTimeout(() => {
+      fresh.forEach(id => rungSession.current.add(user.uid + ":" + id));
+      if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
+      setAutoRinging(true);
+      autoStopTimer.current = setTimeout(() => setAutoRinging(false), CAREGIVER_FOREGROUND_RING_MS);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [audibleKey, caregiverAlerts.enabled, foreground, user?.uid]);
+
+  // Separate from local system notifications: this sounds only while the
+  // caregiver's home screen is active. Load native audio and set its session
+  // before starting, including when the app is on iOS silent mode.
   useEffect(() => {
-    if (!REMINDER_TEST_MODE) return;
-    if (soundingId) player.play();
-    else player.pause();
-    return () => player.pause();
-  }, [soundingId, player]);
+    if (!REMINDER_TEST_MODE || !shouldPlay) {
+      player.pause();
+      return;
+    }
+    if (!audioStatus.isLoaded) return;
+    let active = true;
+    void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false })
+      .then(() => {
+        if (!active) return;
+        try { player.play(); }
+        catch { setAudioError("Không mở được âm báo trên thiết bị."); }
+      }).catch(() => {
+        if (active) setAudioError("Không khởi tạo được âm thanh. Vui lòng kiểm tra âm lượng và thử chuông.");
+      });
+    return () => { active = false; player.pause(); };
+  }, [shouldPlay, audioStatus.isLoaded, player]);
+
+  useEffect(() => () => {
+    if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
+    if (testStopTimer.current) clearTimeout(testStopTimer.current);
+  }, []);
+
+  function stopCurrentSound() {
+    if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
+    if (testStopTimer.current) clearTimeout(testStopTimer.current);
+    setAutoRinging(false);
+    setTestRinging(false);
+  }
+  function tryRing() {
+    setAudioError("");
+    if (testStopTimer.current) clearTimeout(testStopTimer.current);
+    setTestRinging(true);
+    testStopTimer.current = setTimeout(() => setTestRinging(false), 5_000);
+  }
   async function silenceDose(doseId: string) {
+    stopCurrentSound();
     try { await caregiverAlerts.silenceDose(doseId); }
     catch { Alert.alert("Không thể tắt chuông", "Vui lòng kiểm tra ứng dụng và thử lại."); }
+  }
+  async function silenceAll() {
+    stopCurrentSound();
+    try {
+      await caregiverAlerts.silenceDoses(alertItems.map(item => item.doseId));
+    } catch {
+      Alert.alert("Không thể tắt tất cả chuông", "Vui lòng kiểm tra ứng dụng và thử lại.");
+    }
   }
   const [phoneBySenior, setPhoneBySenior] = useState<Record<string, string>>({});
   const seniorIds = [...new Set(data.escalationAlerts.map(item => item.connection.seniorUid))].join("|");
