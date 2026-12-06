@@ -118,26 +118,16 @@ export const REMINDER_REPEAT_MS = 3 * 60 * 1000;
 export const REMINDER_WINDOW_MS = 60 * 60 * 1000;
 export const MAX_PENDING_MEDICATION_NOTIFICATIONS = 60; // below iOS 64-request limit
 
-// Explicit opt-in for test builds only. Never silently accelerate a normal
-// medication schedule. Expo inlines these static EXPO_PUBLIC_* references.
-export const REMINDER_TEST_MODE =
-  process.env.EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE === "true"
-  && (process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging"
-    || process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator");
+// The app always uses real reminder timing; no development flag can silently
+// accelerate dose notifications on a senior's device.
 export type ReminderTiming = {
   intervalMs: number;
   attempts: number;
   escalationDelayMs: number | null;
 };
 export const PRODUCTION_REMINDER_TIMING: ReminderTiming = {
-  intervalMs: REMINDER_REPEAT_MS, attempts: 20, escalationDelayMs: null,
+  intervalMs: REMINDER_REPEAT_MS, attempts: 20, escalationDelayMs: REMINDER_WINDOW_MS,
 };
-export const TEST_REMINDER_TIMING: ReminderTiming = {
-  intervalMs: 10_000, attempts: 5, escalationDelayMs: 50_000,
-};
-export function reminderTiming(testMode = REMINDER_TEST_MODE): ReminderTiming {
-  return testMode ? TEST_REMINDER_TIMING : PRODUCTION_REMINDER_TIMING;
-}
 export type ReminderEvent = { dose: Dose; at: number; attempt: number };
 export type CaregiverEscalation = { dose: Dose; at: number };
 
@@ -149,7 +139,7 @@ export function repeatedReminderPlan(
   snoozedUntil: Readonly<Record<string, number>> = {},
   now = Date.now(),
   limit = MAX_PENDING_MEDICATION_NOTIFICATIONS,
-  timing: ReminderTiming = reminderTiming(),
+  timing: ReminderTiming = PRODUCTION_REMINDER_TIMING,
 ): ReminderEvent[] {
   if (!Number.isFinite(now) || !Number.isInteger(limit) || limit <= 0) return [];
   const today = vietnamDate(now);
@@ -188,8 +178,9 @@ export function repeatedReminderPlan(
   );
 }
 
-// A caregiver alert is based on five *scheduled* local reminders; devices do
-// not provide proof that five banners were actually delivered or read. It is
+// One caregiver follow-up is due after the senior's 60-minute reminder
+// window, only if Firestore still has no confirmation. This does NOT imply
+// notifications were delivered, heard, or medication was skipped. It is
 // intentionally independent of client-only senior snooze state.
 export function caregiverEscalationPlan(
   medications: readonly ScheduleMedication[],
@@ -207,20 +198,6 @@ export function caregiverEscalationPlan(
     .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
 }
 
-// Staging-only caregiver follow-up chimes. Distinct one-shot OS notifications
-// approximate an alarm while the app is closed; they are NOT continuous audio.
-export const CAREGIVER_CHIME_INTERVAL_MS = 10_000;
-export const CAREGIVER_CHIME_COUNT = 5;
+// The OS emits one local alert for each overdue dose. Audio on the open
+// caregiver screen is a separate, time-bounded foreground convenience.
 export const CAREGIVER_FOREGROUND_RING_MS = 60_000;
-export function caregiverChimeTimes(
-  escalationAt: number,
-  count = CAREGIVER_CHIME_COUNT,
-  intervalMs = CAREGIVER_CHIME_INTERVAL_MS,
-): number[] {
-  if (!Number.isFinite(escalationAt) || !Number.isInteger(count) ||
-    count < 1 || count > CAREGIVER_CHIME_COUNT ||
-    !Number.isFinite(intervalMs) || intervalMs <= 0) return [];
-  const day = vietnamDate(escalationAt);
-  return Array.from({ length: count }, (_, i) => escalationAt + i * intervalMs)
-    .filter(at => vietnamDate(at) === day);
-}
