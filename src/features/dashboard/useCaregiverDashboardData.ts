@@ -3,7 +3,7 @@ import { connectionErrorMessage, watchConnections, type ConnectionRecord } from 
 import {
   watchDailyIntake, watchScheduleMedications, type MedicationIntakeLogRecord,
 } from "@/features/medication/medication";
-import { buildDoses, caregiverEscalationPlan, REMINDER_TEST_MODE, vietnamDate, type ScheduleMedication } from "@/features/medication/schedule";
+import { buildDoses, caregiverEscalationPlan, vietnamDate, type ScheduleMedication } from "@/features/medication/schedule";
 import { useClock } from "@/features/medication/useScheduleData";
 import { summarizeCaregiverSchedule } from "./caregiverDashboard";
 
@@ -121,7 +121,7 @@ export function useCaregiverDashboardData(uid: string) {
       ?? { totalDoses: 0, confirmedDoses: 0, unconfirmedDoses: 0, incompleteMedications: 0 }
     : null;
 
-  const escalationAlerts = REMINDER_TEST_MODE && connections
+  const escalationAlerts = connections
     ? connections.flatMap(connection => {
       const value = scheduleBySenior[connection.seniorUid];
       if (value?.status !== "ready") return [];
