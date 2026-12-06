@@ -11,7 +11,7 @@ import type { ConnectionRecord } from "@/features/connection/connection";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { services } from "@/lib/firebase";
 import { normalizePhoneNumber, isValidPhoneNumber } from "@/features/profile/phone";
-import { CAREGIVER_FOREGROUND_RING_MS, REMINDER_TEST_MODE } from "@/features/medication/schedule";
+import { CAREGIVER_FOREGROUND_RING_MS } from "@/features/medication/schedule";
 import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus } from "expo-audio";
 import { useCaregiverAlertSettings } from "@/features/medication/CaregiverAlertProvider";
 import { newCaregiverRingDoseIds } from "@/features/medication/caregiverRingPlan";
@@ -27,11 +27,9 @@ export default function FamilyHomeScreen() {
   const audioStatus = useAudioPlaylistStatus(player);
   const [foreground, setForeground] = useState(AppState.currentState !== "background");
   const [autoRinging, setAutoRinging] = useState(false);
-  const [testRinging, setTestRinging] = useState(false);
   const [audioError, setAudioError] = useState("");
   const rungSession = useRef(new Set<string>());
   const autoStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const testStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertItems = [...data.escalationAlerts].sort((a,b) =>
     Number(caregiverAlerts.silencedDoseIds.includes(a.doseId)) -
     Number(caregiverAlerts.silencedDoseIds.includes(b.doseId)) ||
@@ -40,11 +38,9 @@ export default function FamilyHomeScreen() {
   const audibleKey = alertItems
     .filter(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId))
     .map(item => item.doseId).sort().join("|");
-  const shouldPlay = REMINDER_TEST_MODE && foreground &&
-    (testRinging || (caregiverAlerts.enabled && autoRinging && !!audibleKey));
+  const shouldPlay = foreground && caregiverAlerts.enabled && autoRinging && !!audibleKey;
 
   useEffect(() => {
-    if (!REMINDER_TEST_MODE) return;
     const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
     return () => subscription.remove();
   }, []);
@@ -54,7 +50,7 @@ export default function FamilyHomeScreen() {
   // alert but never rang. Ring once per newly observed batch when a caregiver
   // actually opens this screen, then stop after 60 seconds.
   useEffect(() => {
-    if (!REMINDER_TEST_MODE || !caregiverAlerts.enabled || !foreground || !user?.uid || !audibleKey) return;
+    if (!caregiverAlerts.enabled || !foreground || !user?.uid || !audibleKey) return;
     const fresh = newCaregiverRingDoseIds(user.uid, audibleKey.split("|"), rungSession.current);
     if (!fresh.length) return;
     const timer = setTimeout(() => {
@@ -70,7 +66,7 @@ export default function FamilyHomeScreen() {
   // caregiver's home screen is active. Load native audio and set its session
   // before starting, including when the app is on iOS silent mode.
   useEffect(() => {
-    if (!REMINDER_TEST_MODE || !shouldPlay) {
+    if (!shouldPlay) {
       player.pause();
       return;
     }
@@ -83,27 +79,19 @@ export default function FamilyHomeScreen() {
         try { player.play(); }
         catch { setAudioError("Không mở được âm báo trên thiết bị."); }
       }).catch(() => {
-        if (active) setAudioError("Không khởi tạo được âm thanh. Vui lòng kiểm tra âm lượng và thử chuông.");
+        if (active) setAudioError("Không khởi tạo được âm thanh. Vui lòng kiểm tra âm lượng thiết bị.");
       });
     return () => { active = false; player.pause(); };
   }, [shouldPlay, audioStatus.isLoaded, player]);
 
   useEffect(() => () => {
     if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
-    if (testStopTimer.current) clearTimeout(testStopTimer.current);
   }, []);
 
   function stopCurrentSound() {
     if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
     if (testStopTimer.current) clearTimeout(testStopTimer.current);
     setAutoRinging(false);
-    setTestRinging(false);
-  }
-  function tryRing() {
-    setAudioError("");
-    if (testStopTimer.current) clearTimeout(testStopTimer.current);
-    setTestRinging(true);
-    testStopTimer.current = setTimeout(() => setTestRinging(false), 5_000);
   }
   async function silenceDose(doseId: string) {
     stopCurrentSound();
@@ -190,35 +178,26 @@ export default function FamilyHomeScreen() {
                 </Text>
               </View>
             </View>
-            {REMINDER_TEST_MODE ? <>
+            <>
               <View style={s.alertOptIn}>
-                <Text style={s.alertOptInLabel}>Nhận thông báo thử nghiệm trên máy người thân</Text>
-                <Switch accessibilityLabel="Bật thông báo thử nghiệm cho người thân"
+                <Text style={s.alertOptInLabel}>Nhận cảnh báo khi người thân chưa xác nhận uống thuốc sau 60 phút</Text>
+                <Switch accessibilityLabel="Bật cảnh báo uống thuốc chưa xác nhận cho người thân"
                   value={caregiverAlerts.enabled}
                   disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
                   onValueChange={() => void caregiverAlerts.toggle()}
                   trackColor={{true:colors.primary}} />
               </View>
-              <View style={s.soundTools}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Thử phát chuông trong 5 giây"
-                  onPress={tryRing} style={({pressed}) => [s.soundTestButton, pressed && s.pressed]}>
-                  <Bell size={17} color={colors.primaryDark}/>
-                  <Text style={s.soundTestText}>Thử chuông 5 giây</Text>
-                </Pressable>
-                {(autoRinging || testRinging) && <Pressable accessibilityRole="button"
-                  accessibilityLabel="Tắt ngay âm thanh đang phát"
+              {autoRinging && <View style={s.soundTools}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Tắt ngay âm thanh đang phát"
                   onPress={stopCurrentSound} style={({pressed}) => [s.soundStopButton, pressed && s.pressed]}>
                   <BellOff size={16} color={colors.primaryDark}/>
                   <Text style={s.soundTestText}>Dừng âm thanh</Text>
-                </Pressable>}
-              </View>
-              {(autoRinging || testRinging) && <Text accessibilityLiveRegion="polite" style={s.audioStatusText}>
-                {audioStatus.playing
-                  ? "Chuông đang phát trên thiết bị. Nhấn Dừng âm thanh để tắt."
-                  : audioStatus.isLoaded
-                    ? "Đang khởi tạo phát chuông. Nếu không nghe, kiểm tra âm lượng phương tiện và đầu ra âm thanh."
-                    : "Đang tải âm báo thử nghiệm…"}
-              </Text>}
+                </Pressable>
+                <Text accessibilityLiveRegion="polite" style={s.audioStatusText}>
+                  {audioStatus.playing ? "Đang phát chuông cảnh báo trên thiết bị." :
+                    "Đang khởi tạo âm thanh cảnh báo. Hãy kiểm tra âm lượng nếu không nghe thấy."}
+                </Text>
+              </View>}
               {!!audioError && <Text style={s.audioErrorText}>{audioError}</Text>}
               {firstAlert ? <>
                 <Text accessibilityLiveRegion="polite" style={s.urgentLine}>
@@ -255,12 +234,10 @@ export default function FamilyHomeScreen() {
                   ? "Đang xác minh lịch thuốc và kết nối. Chưa thể kết luận có hay không có cảnh báo."
                   : caregiverAlerts.enabled
                     ? "Chưa có liều nào đạt mốc cần gọi nhắc."
-                    : "Bật công tắc ở trên để nhận thông báo thử nghiệm trên điện thoại này."}
+                    : "Bật công tắc để nhận thông báo khi người thân chưa xác nhận uống thuốc sau 60 phút."}
               </Text>}
               {!!caregiverAlerts.status && <Text style={s.alertSyncHint} numberOfLines={2}>{caregiverAlerts.status}</Text>}
-            </> : <Text style={s.alertDockHint}>
-              Chế độ cảnh báo thử nghiệm chưa bật trong bản ứng dụng này. Bật EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE=true ở môi trường staging/emulator để kiểm thử.
-            </Text>}
+            </>
           </View>
         </View>
         <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
@@ -269,13 +246,13 @@ export default function FamilyHomeScreen() {
             <Text style={s.greetingDescription}>Cùng quan tâm và chăm sóc sức khỏe người thân.</Text>
           </View>
 
-          {REMINDER_TEST_MODE && data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
+          {data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
             <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
             {alertItems.slice(1, 9).map(alert => {
               const seniorUid = alert.connection.seniorUid;
               return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
                 <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Liều theo lịch chưa có xác nhận sau 5 mốc nhắc dự kiến. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
+                <Text style={s.alertDetail}>Liều theo lịch vẫn chưa có xác nhận sau 60 phút. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
                 <View style={s.alertActions}>
                   <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid, alert.doseId)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
                     <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
@@ -433,7 +410,6 @@ const s = StyleSheet.create({
   silenceButton:{minHeight:46,flexDirection:"row",alignItems:"center",gap:8,alignSelf:"flex-start",paddingHorizontal:10},
   silenceText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
   soundTools:{flexDirection:"row",gap:8,alignItems:"center",flexWrap:"wrap"},
-  soundTestButton:{minHeight:44,borderRadius:10,borderWidth:1,borderColor:colors.primary,paddingHorizontal:10,backgroundColor:colors.surface,flexDirection:"row",gap:6,alignItems:"center"},
   soundStopButton:{minHeight:44,borderRadius:10,borderWidth:1,borderColor:colors.primary,paddingHorizontal:10,backgroundColor:"#E3EFF2",flexDirection:"row",gap:6,alignItems:"center"},
   soundTestText:{color:colors.primaryDark,fontSize:13,lineHeight:20,fontWeight:"800"},
   audioStatusText:{color:colors.primaryDark,fontSize:13,lineHeight:19,fontWeight:"700"},
