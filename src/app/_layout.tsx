@@ -5,6 +5,7 @@ import { ActivityIndicator, Button, Text, View } from "react-native";
 import { AuthProvider, useAuth } from "@/features/auth/AuthProvider";
 import { services } from "@/lib/firebase";
 import { ReminderProvider } from "@/features/medication/ReminderProvider";
+import { CaregiverAlertProvider } from "@/features/medication/CaregiverAlertProvider";
 
 function Routes() {
   const session = useAuth();
@@ -41,4 +42,4 @@ function Routes() {
     </Stack.Protected>
   </Stack>;
 }
-export default function RootLayout(){return <SafeAreaProvider><StatusBar style="dark"/><AuthProvider><ReminderProvider><Routes/></ReminderProvider></AuthProvider></SafeAreaProvider>}
+export default function RootLayout(){return <SafeAreaProvider><StatusBar style="dark"/><AuthProvider><ReminderProvider><CaregiverAlertProvider><Routes/></CaregiverAlertProvider></ReminderProvider></AuthProvider></SafeAreaProvider>}

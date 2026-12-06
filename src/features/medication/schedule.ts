@@ -110,3 +110,111 @@ export function spokenSchedule(date: string, doses: readonly Dose[], confirmed: 
   return ["Ngày " + day + ". Có " + doses.length + " liều thuốc trong lịch. "
     + (doses.length - doses.filter(d => confirmed.has(d.id)).length) + " liều chưa xác nhận.", ...parts].join(" ");
 }
+
+
+// Notification delivery is owned by the OS; this pure planner only calculates future
+// requests. Each occurrence uses the existing immutable scheduled-dose identity.
+export const REMINDER_REPEAT_MS = 3 * 60 * 1000;
+export const REMINDER_WINDOW_MS = 60 * 60 * 1000;
+export const MAX_PENDING_MEDICATION_NOTIFICATIONS = 60; // below iOS 64-request limit
+
+// Demo timing is opt-in only on staging/emulator; its configuration is never
+// displayed in the senior or caregiver interface.
+export const REMINDER_DEMO_MODE =
+  process.env.EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE === "true"
+  && (process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging"
+    || process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator");
+export type ReminderTiming = {
+  intervalMs: number;
+  attempts: number;
+  escalationDelayMs: number | null;
+};
+export const PRODUCTION_REMINDER_TIMING: ReminderTiming = {
+  intervalMs: REMINDER_REPEAT_MS, attempts: 20, escalationDelayMs: REMINDER_WINDOW_MS,
+};
+export const DEMO_REMINDER_TIMING: ReminderTiming = {
+  intervalMs: 5_000, attempts: 5, escalationDelayMs: 25_000,
+};
+export function reminderTiming(): ReminderTiming {
+  return REMINDER_DEMO_MODE ? DEMO_REMINDER_TIMING : PRODUCTION_REMINDER_TIMING;
+}
+export type ReminderEvent = { dose: Dose; at: number; attempt: number };
+export type CaregiverEscalation = { dose: Dose; at: number };
+
+// Prioritize one upcoming notification per dose before allocating extra reminders.
+// This provides bounded, independent reminders without exhausting the iOS queue.
+export function repeatedReminderPlan(
+  medications: readonly ScheduleMedication[],
+  confirmedIds: ReadonlySet<string>,
+  snoozedUntil: Readonly<Record<string, number>> = {},
+  now = Date.now(),
+  limit = MAX_PENDING_MEDICATION_NOTIFICATIONS,
+  timing: ReminderTiming = reminderTiming(),
+): ReminderEvent[] {
+  if (!Number.isFinite(now) || !Number.isInteger(limit) || limit <= 0) return [];
+  const today = vietnamDate(now);
+  const doses = Array.from({ length: 7 }, (_, day) =>
+    buildDoses(medications, shiftDate(today, day)),
+  ).flat()
+    .filter(d => !confirmedIds.has(d.id) && d.at + REMINDER_WINDOW_MS > now)
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .slice(0, Math.min(48, limit));
+  const first: ReminderEvent[] = [];
+  const remaining: ReminderEvent[] = [];
+  for (const dose of doses) {
+    // Canonical confirmations are restricted to the scheduled Vietnamese day
+    // by the current immutable Firestore Rules. Never create unactionable
+    // reminders after the day's midnight boundary.
+    const end = Math.min(dose.at + REMINDER_WINDOW_MS, doseTime(shiftDate(dose.date, 1), "00:00"));
+    const snooze = snoozedUntil[dose.id];
+    // A snooze restarts the 3-minute cadence at the chosen resume time,
+    // but it never extends the original 60-minute deadline.
+    const start = Number.isFinite(snooze) && snooze > dose.at
+      ? Math.max(dose.at, snooze)
+      : dose.at;
+    let added = false;
+    for (let attempt = 0; attempt < timing.attempts && start + attempt * timing.intervalMs < end; attempt++) {
+      const at = start + attempt * timing.intervalMs;
+      if (at <= now + 1000) continue;
+      const event = { dose, at, attempt };
+      (added ? remaining : first).push(event);
+      added = true;
+    }
+  }
+  first.sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+  remaining.sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+  return [...first, ...remaining].slice(0, limit).sort(
+    (a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id),
+  );
+}
+
+// One caregiver follow-up is due after the senior's 60-minute reminder
+// window, only if Firestore still has no confirmation. This does NOT imply
+// notifications were delivered, heard, or medication was skipped. It is
+// intentionally independent of client-only senior snooze state.
+export function caregiverEscalationPlan(
+  medications: readonly ScheduleMedication[],
+  confirmedIds: ReadonlySet<string>,
+  now = Date.now(),
+  timing: ReminderTiming = reminderTiming(),
+): CaregiverEscalation[] {
+  const escalationDelayMs = timing.escalationDelayMs;
+  if (escalationDelayMs === null) return [];
+  const today = vietnamDate(now);
+  return buildDoses(medications, today)
+    .filter(dose => !confirmedIds.has(dose.id)
+      && dose.at + escalationDelayMs < doseTime(shiftDate(dose.date, 1), "00:00"))
+    .map(dose => ({ dose, at: dose.at + escalationDelayMs }))
+    .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+}
+
+// The open caregiver screen only rings in the foreground. Demo chimes are
+// short and bounded; the normal cadence remains 60 minutes for escalation.
+export const CAREGIVER_DEMO_CHIME_COUNT = 5;
+export const CAREGIVER_FOREGROUND_RING_MS = REMINDER_DEMO_MODE ? 5_000 : 60_000;
+export function caregiverNotificationTimes(escalationAt: number, demo = REMINDER_DEMO_MODE): number[] {
+  if (!Number.isFinite(escalationAt)) return [];
+  const day = vietnamDate(escalationAt);
+  return (demo ? Array.from({ length: CAREGIVER_DEMO_CHIME_COUNT }, (_, i) => escalationAt + 5_000 * i)
+    : [escalationAt]).filter(at => vietnamDate(at) === day);
+}
