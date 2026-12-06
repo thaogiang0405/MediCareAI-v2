@@ -1,7 +1,0 @@
-{
-  "name": "medicare-alarm-kit-local",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Local, free iOS 26+ AlarmKit bridge for MediCare AI",
-  "main": "index.ts"
-}
