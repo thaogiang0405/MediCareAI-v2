@@ -28,6 +28,7 @@ export default function FamilyHomeScreen() {
   const [foreground, setForeground] = useState(AppState.currentState !== "background");
   const [autoRinging, setAutoRinging] = useState(false);
   const [audioError, setAudioError] = useState("");
+  const [showAllAlerts, setShowAllAlerts] = useState(false);
   const rungSession = useRef(new Set<string>());
   const autoStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertItems = [...data.escalationAlerts].sort((a,b) =>
@@ -35,6 +36,10 @@ export default function FamilyHomeScreen() {
     Number(caregiverAlerts.silencedDoseIds.includes(b.doseId)) ||
     a.escalatedAt - b.escalatedAt);
   const firstAlert = alertItems[0];
+  const otherAlerts = alertItems.slice(1);
+  const visibleOtherAlerts = showAllAlerts ? otherAlerts : otherAlerts.slice(0, 3);
+  const activeAlertCount = alertItems.filter(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId)).length;
+  const notificationError = /^(Không|Chưa|Cần|Bạn chưa)/.test(caregiverAlerts.status);
   const audibleKey = alertItems
     .filter(item => !caregiverAlerts.silencedDoseIds.includes(item.doseId))
     .map(item => item.doseId).sort().join("|");
@@ -166,77 +171,6 @@ export default function FamilyHomeScreen() {
             </Pressable>
           </View>
 
-          <View style={[s.alertDock, data.escalationAlerts.length > 0 && s.alertDockUrgent]}>
-            <View style={s.alertTopLine}>
-              <View style={s.alertSymbol}><Bell size={22} color={data.escalationAlerts.length ? "#9A2C20" : colors.primaryDark}/></View>
-              <View style={s.flex}>
-                <Text accessibilityRole="header" style={s.alertDockTitle}>CẢNH BÁO UỐNG THUỐC</Text>
-                <Text style={s.alertDockCount}>
-                  {data.escalationAlerts.length ? data.escalationAlerts.length + " liều chưa xác nhận cần kiểm tra" : "Theo dõi lịch uống thuốc"}
-                </Text>
-              </View>
-            </View>
-            <>
-              <View style={s.alertOptIn}>
-                <Text style={s.alertOptInLabel}>Nhận thông báo khi người thân chưa xác nhận uống thuốc</Text>
-                <Switch accessibilityLabel="Bật cảnh báo uống thuốc chưa xác nhận cho người thân"
-                  value={caregiverAlerts.enabled}
-                  disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
-                  onValueChange={() => void caregiverAlerts.toggle()}
-                  trackColor={{true:colors.primary}} />
-              </View>
-              {autoRinging && <View style={s.soundTools}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Tắt ngay âm thanh đang phát"
-                  onPress={stopCurrentSound} style={({pressed}) => [s.soundStopButton, pressed && s.pressed]}>
-                  <BellOff size={16} color={colors.primaryDark}/>
-                  <Text style={s.soundTestText}>Dừng âm thanh</Text>
-                </Pressable>
-                <Text accessibilityLiveRegion="polite" style={s.audioStatusText}>
-                  {audioStatus.playing ? "Đang phát chuông cảnh báo trên thiết bị." :
-                    "Đang khởi tạo âm thanh cảnh báo. Hãy kiểm tra âm lượng nếu không nghe thấy."}
-                </Text>
-              </View>}
-              {!!audioError && <Text style={s.audioErrorText}>{audioError}</Text>}
-              {firstAlert ? <>
-                <Text accessibilityLiveRegion="polite" style={s.urgentLine}>
-                  {firstAlert.connection.seniorDisplayName || "Người cao tuổi"} chưa xác nhận liều theo lịch {firstAlert.scheduledTime}. Vui lòng liên hệ để kiểm tra và hỗ trợ.
-                </Text>
-                <View style={s.alertActions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Gọi nhắc " + (firstAlert.connection.seniorDisplayName || "người cao tuổi")}
-                    onPress={() => void callSenior(firstAlert.connection.seniorUid, firstAlert.doseId)}
-                    style={({pressed}) => [s.callButton, pressed && s.pressed]}>
-                    <PhoneCall size={19} color={colors.white}/>
-                    <Text style={s.callText}>GỌI NHẮC NGAY</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid:firstAlert.connection.seniorUid}})}
-                    style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
-                    <Text style={s.scheduleLinkText}>Xem lịch</Text>
-                  </Pressable>
-                </View>
-                {!caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId) && <Pressable
-                  accessibilityRole="button" accessibilityLabel="Đã nhận cảnh báo, tắt chuông cho liều này"
-                  onPress={() => void silenceDose(firstAlert.doseId)} style={s.silenceButton}>
-                  <BellOff size={17} color={colors.primaryDark}/><Text style={s.silenceText}>Đã nhận cảnh báo · Tắt chuông</Text>
-                </Pressable>}
-                {caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId) && <Text style={s.alertDockHint}>Đã tắt chuông liều này. Việc xác nhận uống thuốc vẫn cần được kiểm tra.</Text>}
-                {data.escalationAlerts.length > 1 && <>
-                  <Text style={s.otherAlertHint}>Còn {data.escalationAlerts.length - 1} liều cần theo dõi phía dưới.</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Tắt toàn bộ chuông của các liều đang cảnh báo"
-                    onPress={() => void silenceAll()} style={({pressed}) => [s.silenceButton, pressed && s.pressed]}>
-                    <BellOff size={18} color={colors.primaryDark}/>
-                    <Text style={s.silenceText}>Tắt chuông tất cả {data.escalationAlerts.length} liều</Text>
-                  </Pressable>
-                </>}
-              </> : <Text style={s.alertDockHint}>
-                {data.scheduleStatus !== "ready"
-                  ? "Đang xác minh lịch thuốc và kết nối. Chưa thể kết luận có hay không có cảnh báo."
-                  : caregiverAlerts.enabled
-                    ? "Chưa có liều nào đạt mốc cần gọi nhắc."
-                    : "Bật thông báo để kịp thời liên hệ và hỗ trợ người thân."}
-              </Text>}
-              {!!caregiverAlerts.status && <Text style={s.alertSyncHint} numberOfLines={2}>{caregiverAlerts.status}</Text>}
-            </>
-          </View>
         </View>
         <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
           <View style={s.greeting}>
@@ -244,31 +178,148 @@ export default function FamilyHomeScreen() {
             <Text style={s.greetingDescription}>Cùng quan tâm và chăm sóc sức khỏe người thân.</Text>
           </View>
 
-          {data.escalationAlerts.length > 1 && <View style={s.extraAlertsCard}>
-            <Text accessibilityRole="header" style={s.extraAlertsTitle}>Các liều cần gọi nhắc khác</Text>
-            {alertItems.slice(1, 9).map(alert => {
-              const seniorUid = alert.connection.seniorUid;
-              return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
-                <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Liều theo lịch chưa có xác nhận. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
-                <View style={s.alertActions}>
-                  <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid, alert.doseId)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
-                    <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
-                    style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
-                    <Text style={s.scheduleLinkText}>Xem lịch</Text>
-                  </Pressable>
-                </View>
-                {!caregiverAlerts.silencedDoseIds.includes(alert.doseId) && <Pressable accessibilityRole="button"
-                  onPress={() => void silenceDose(alert.doseId)} style={s.silenceButton}>
-                  <BellOff size={16} color={colors.primaryDark}/><Text style={s.silenceText}>Đã nhận cảnh báo · Tắt chuông</Text>
+          <View style={[s.alertCard, firstAlert && s.alertCardNeedsAttention]}>
+            <View style={s.alertHeading}>
+              <View style={s.alertSymbol}>
+                <Bell size={22} color={firstAlert ? "#AB3C30" : colors.primaryDark}/>
+              </View>
+              <View style={s.flex}>
+                <Text accessibilityRole="header" style={s.alertHeadingTitle}>Cảnh báo uống thuốc</Text>
+                <Text style={s.alertHeadingSubtitle}>
+                  {data.scheduleStatus !== "ready"
+                    ? "Đang kiểm tra lịch thuốc"
+                    : firstAlert
+                      ? alertItems.length + " liều chưa xác nhận"
+                      : "Chưa có liều cần liên hệ"}
+                </Text>
+              </View>
+              {!!firstAlert && <View style={s.alertBadge}><Text style={s.alertBadgeText}>Cần kiểm tra</Text></View>}
+            </View>
+
+            {firstAlert ? <View style={s.primaryDoseCard}>
+              <Text style={s.primaryLabel}>LIỀU CẦN LIÊN HỆ</Text>
+              <Text style={s.primaryPatient}>{firstAlert.connection.seniorDisplayName || "Người cao tuổi"}</Text>
+              <Text style={s.primaryTime}>Liều {firstAlert.scheduledTime} · Chưa xác nhận</Text>
+              <Text style={s.primaryHelp}>Vui lòng liên hệ để kiểm tra và hỗ trợ.</Text>
+              <View style={s.alertActions}>
+                <Pressable accessibilityRole="button"
+                  accessibilityLabel={"Gọi nhắc " + (firstAlert.connection.seniorDisplayName || "người cao tuổi")}
+                  onPress={() => void callSenior(firstAlert.connection.seniorUid, firstAlert.doseId)}
+                  style={({pressed}) => [s.callButton, s.primaryCall, pressed && s.pressed]}>
+                  <PhoneCall size={18} color={colors.white}/>
+                  <Text style={s.callText}>Gọi nhắc ngay</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button"
+                  accessibilityLabel={"Xem lịch thuốc " + (firstAlert.connection.seniorDisplayName || "người cao tuổi")}
+                  onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid:firstAlert.connection.seniorUid}})}
+                  style={({pressed}) => [s.scheduleLink,pressed && s.pressed]}>
+                  <Text style={s.scheduleLinkText}>Xem lịch</Text>
+                </Pressable>
+              </View>
+              {caregiverAlerts.silencedDoseIds.includes(firstAlert.doseId)
+                ? <Text style={s.silencedLabel}>Đã tắt chuông liều này · Vẫn cần kiểm tra</Text>
+                : <Pressable accessibilityRole="button"
+                    accessibilityLabel="Đã nhận cảnh báo, tắt chuông cho liều này"
+                    onPress={() => void silenceDose(firstAlert.doseId)}
+                    style={({pressed}) => [s.muteLink, pressed && s.pressed]}>
+                    <BellOff size={17} color={colors.primaryDark}/>
+                    <Text style={s.muteLinkText}>Đã nhận cảnh báo · Tắt chuông</Text>
+                  </Pressable>}
+            </View> : <Text style={s.alertEmpty}>
+              {data.scheduleStatus === "loading"
+                ? "Đang đồng bộ dữ liệu từ các hồ sơ đã kết nối."
+                : data.scheduleStatus === "error"
+                  ? "Chưa tải đủ dữ liệu để xác định các liều cần liên hệ."
+                  : "Các liều chưa xác nhận sẽ xuất hiện ở đây khi cần kiểm tra."}
+            </Text>}
+
+            {autoRinging && <View style={s.ringingRow}>
+              <Text style={s.ringingText}>{audioStatus.playing ? "Đang phát chuông" : "Đang chuẩn bị âm báo"}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Dừng ngay âm thanh cảnh báo"
+                onPress={stopCurrentSound} style={({pressed}) => [s.ringingStop,pressed && s.pressed]}>
+                <BellOff size={17} color={colors.primaryDark}/>
+                <Text style={s.muteLinkText}>Dừng âm thanh</Text>
+              </Pressable>
+            </View>}
+            {!!audioError && <Text style={s.audioErrorText}>{audioError}</Text>}
+          </View>
+
+          {otherAlerts.length > 0 && <View style={s.otherAlertsCard}>
+            <View style={s.sectionHeading}>
+              <View style={s.flex}>
+                <Text accessibilityRole="header" style={s.sectionTitle}>Các liều cần kiểm tra khác</Text>
+                <Text style={s.muted}>{otherAlerts.length} liều chưa xác nhận</Text>
+              </View>
+              {activeAlertCount > 0 && alertItems.length > 1 &&
+                <Pressable accessibilityRole="button" accessibilityLabel="Tắt chuông cho tất cả các liều chưa xác nhận"
+                  onPress={() => void silenceAll()} style={({pressed}) => [s.muteAllButton,pressed && s.pressed]}>
+                  <BellOff size={16} color={colors.primaryDark}/>
+                  <Text style={s.muteAllText}>Tắt tất cả</Text>
                 </Pressable>}
-                {caregiverAlerts.silencedDoseIds.includes(alert.doseId) && <Text style={s.alertDetail}>Đã tắt chuông cho liều này.</Text>}
+            </View>
+            {visibleOtherAlerts.map(alert => {
+              const seniorUid = alert.connection.seniorUid;
+              const muted = caregiverAlerts.silencedDoseIds.includes(alert.doseId);
+              return <View key={seniorUid + ":" + alert.doseId} style={s.compactAlertItem}>
+                <View style={s.compactAlertTop}>
+                  <View style={s.flex}>
+                    <Text style={s.compactPatient}>{alert.connection.seniorDisplayName || "Người cao tuổi"}</Text>
+                    <Text style={s.compactDetail}>Liều {alert.scheduledTime} · {muted ? "Đã tắt chuông" : "Chưa xác nhận"}</Text>
+                  </View>
+                  {!muted && <View style={s.compactStatus}><Text style={s.compactStatusText}>Cần kiểm tra</Text></View>}
+                </View>
+                <View style={s.compactActions}>
+                  <Pressable accessibilityRole="button"
+                    accessibilityLabel={"Gọi nhắc " + (alert.connection.seniorDisplayName || "người cao tuổi") + " liều " + alert.scheduledTime}
+                    onPress={() => void callSenior(seniorUid, alert.doseId)}
+                    style={({pressed}) => [s.compactCallButton,pressed && s.pressed]}>
+                    <PhoneCall size={17} color={colors.white}/><Text style={s.compactCallText}>Gọi</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button"
+                    accessibilityLabel={"Xem lịch thuốc " + (alert.connection.seniorDisplayName || "người cao tuổi")}
+                    onPress={() => router.push({pathname:"/medication-schedule",params:{seniorUid}})}
+                    style={({pressed}) => [s.compactOutlineButton,pressed && s.pressed]}>
+                    <Text style={s.compactOutlineText}>Xem lịch</Text>
+                  </Pressable>
+                  {!muted && <Pressable accessibilityRole="button"
+                    accessibilityLabel={"Tắt chuông liều " + alert.scheduledTime}
+                    onPress={() => void silenceDose(alert.doseId)}
+                    style={({pressed}) => [s.compactMuteButton,pressed && s.pressed]}>
+                    <BellOff size={19} color={colors.primaryDark}/>
+                  </Pressable>}
+                </View>
               </View>;
             })}
-            {data.escalationAlerts.length > 9 && <Text style={s.alertDetail}>Còn {data.escalationAlerts.length - 9} liều khác. Vui lòng mở lịch thuốc để kiểm tra.</Text>}
+            {otherAlerts.length > 3 && <Pressable accessibilityRole="button"
+              accessibilityState={{expanded:showAllAlerts}}
+              onPress={() => setShowAllAlerts(value => !value)}
+              style={({pressed}) => [s.showMoreButton,pressed && s.pressed]}>
+              <Text style={s.showMoreText}>{showAllAlerts ? "Thu gọn danh sách" : "Xem tất cả " + otherAlerts.length + " liều"}</Text>
+              <ChevronRight size={18} color={colors.primaryDark}/>
+            </Pressable>}
           </View>}
+
+          <View style={s.notificationCard}>
+            <View style={s.notificationRow}>
+              <View style={s.notificationIcon}><Bell size={20} color={colors.primaryDark}/></View>
+              <View style={s.flex}>
+                <Text style={s.notificationTitle}>Thông báo nhắc thuốc</Text>
+                <Text style={s.notificationCaption}>Nhận cảnh báo trên điện thoại này</Text>
+              </View>
+              <Switch accessibilityLabel="Bật hoặc tắt thông báo liều thuốc chưa xác nhận cho người chăm sóc"
+                value={caregiverAlerts.enabled}
+                disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
+                onValueChange={() => void caregiverAlerts.toggle()}
+                trackColor={{true:colors.primary}} />
+            </View>
+            {!caregiverAlerts.supported
+              ? <Text style={s.notificationHint}>Thiết bị chưa hỗ trợ thông báo nhắc thuốc.</Text>
+              : <Text style={s.notificationHint}>{caregiverAlerts.enabled
+                  ? "Đã bật nhận cảnh báo khi người thân chưa xác nhận."
+                  : "Bật để nhận cảnh báo khi người thân chưa xác nhận."}</Text>}
+            {notificationError && <Text accessibilityLiveRegion="polite" style={s.notificationError}>{caregiverAlerts.status}</Text>}
+          </View>
+
 
           <View style={s.card}>
             <View style={s.sectionHeading}>
@@ -392,36 +443,58 @@ function InlineError({message, onRetry}: {message: string; onRetry: () => void})
 }
 
 const s = StyleSheet.create({
-  topZone:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:11,gap:10},
-  alertDock:{padding:14,borderRadius:17,borderWidth:1.6,borderColor:"#A3CCD4",backgroundColor:"#F0F8FA",gap:9},
-  alertDockUrgent:{borderColor:"#D45D4C",backgroundColor:"#FFF0ED",borderWidth:2},
-  alertTopLine:{flexDirection:"row",alignItems:"center",gap:11},
-  alertSymbol:{width:42,height:42,borderRadius:13,backgroundColor:"#E4F1F3",alignItems:"center",justifyContent:"center"},
-  alertDockTitle:{color:colors.primaryDark,fontSize:17,lineHeight:24,fontWeight:"900"},
-  alertDockCount:{color:colors.text,fontSize:16,lineHeight:22,fontWeight:"800"},
-  alertOptIn:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
-  alertOptInLabel:{color:colors.text,fontSize:14,lineHeight:20,fontWeight:"700",flex:1},
-  alertDockHint:{color:colors.muted,fontSize:14,lineHeight:20},
-  alertSyncHint:{color:colors.muted,fontSize:12,lineHeight:17},
-  urgentLine:{color:"#8F2E22",fontSize:16,lineHeight:23,fontWeight:"800"},
-  otherAlertHint:{fontSize:13,lineHeight:19,fontWeight:"700",color:"#8F2E22"},
-  silenceButton:{minHeight:46,flexDirection:"row",alignItems:"center",gap:8,alignSelf:"flex-start",paddingHorizontal:10},
-  silenceText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
-  soundTools:{flexDirection:"row",gap:8,alignItems:"center",flexWrap:"wrap"},
-  soundStopButton:{minHeight:44,borderRadius:10,borderWidth:1,borderColor:colors.primary,paddingHorizontal:10,backgroundColor:"#E3EFF2",flexDirection:"row",gap:6,alignItems:"center"},
-  soundTestText:{color:colors.primaryDark,fontSize:13,lineHeight:20,fontWeight:"800"},
-  audioStatusText:{color:colors.primaryDark,fontSize:13,lineHeight:19,fontWeight:"700"},
-  audioErrorText:{color:"#A03025",fontSize:13,lineHeight:19,fontWeight:"800"},
-  alertActions:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:9},
-  callButton:{minHeight:52,paddingHorizontal:16,borderRadius:12,backgroundColor:"#A53527",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
-  callText:{fontSize:15,lineHeight:21,fontWeight:"900",color:colors.white},
-  scheduleLink:{minHeight:52,paddingHorizontal:13,borderRadius:12,borderWidth:1,borderColor:colors.primary,justifyContent:"center",backgroundColor:colors.surface},
+  topZone:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:6},
+  alertCard:{padding:14,borderRadius:18,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,gap:12},
+  alertCardNeedsAttention:{borderColor:"#E6C8C1"},
+  alertHeading:{flexDirection:"row",alignItems:"center",gap:10},
+  alertSymbol:{width:42,height:42,borderRadius:13,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
+  alertHeadingTitle:{fontSize:18,lineHeight:24,fontWeight:"800",color:colors.text},
+  alertHeadingSubtitle:{fontSize:14,lineHeight:20,fontWeight:"600",color:colors.muted},
+  alertBadge:{borderRadius:10,backgroundColor:"#FFF0ED",paddingHorizontal:9,paddingVertical:7},
+  alertBadgeText:{fontSize:12,lineHeight:17,fontWeight:"800",color:"#9A3A30"},
+  primaryDoseCard:{gap:9,padding:14,borderRadius:15,backgroundColor:"#FFF9F7",borderWidth:1,borderColor:"#F1E1DC"},
+  primaryLabel:{fontSize:11,lineHeight:16,fontWeight:"800",letterSpacing:0.5,color:"#A34539"},
+  primaryPatient:{fontSize:19,lineHeight:26,fontWeight:"800",color:colors.text},
+  primaryTime:{fontSize:15,lineHeight:21,fontWeight:"800",color:"#9A3A30"},
+  primaryHelp:{fontSize:14,lineHeight:20,color:colors.muted},
+  alertActions:{flexDirection:"row",alignItems:"center",gap:9,flexWrap:"wrap",marginTop:3},
+  callButton:{minHeight:48,paddingHorizontal:15,borderRadius:12,backgroundColor:"#A83B31",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
+  primaryCall:{flexGrow:1},
+  callText:{fontSize:15,lineHeight:21,fontWeight:"800",color:colors.white},
+  scheduleLink:{minHeight:48,paddingHorizontal:13,borderRadius:12,borderWidth:1,borderColor:colors.primary,justifyContent:"center",backgroundColor:colors.surface},
   scheduleLinkText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
-  extraAlertsCard:{padding:14,borderRadius:16,borderWidth:1,borderColor:"#D45D4C",backgroundColor:"#FFF4F0",gap:12},
-  extraAlertsTitle:{fontSize:18,fontWeight:"900",color:"#8F2E22"},
-  alertDetail:{color:"#73452B",fontSize:14,lineHeight:21},
-  alertItem:{gap:8,padding:13,borderRadius:12,backgroundColor:"#FFE4DC"},
-  alertPerson:{fontSize:16,lineHeight:23,fontWeight:"800",color:"#8F2E22"},
+  muteLink:{minHeight:44,flexDirection:"row",alignItems:"center",alignSelf:"flex-start",gap:8,paddingHorizontal:3},
+  muteLinkText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"700"},
+  silencedLabel:{fontSize:13,lineHeight:19,color:colors.muted,fontWeight:"600"},
+  alertEmpty:{fontSize:14,lineHeight:21,color:colors.muted},
+  ringingRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:9,flexWrap:"wrap",paddingTop:2},
+  ringingText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"700"},
+  ringingStop:{minHeight:44,flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:10,borderRadius:10,borderWidth:1,borderColor:colors.border},
+  audioErrorText:{fontSize:13,lineHeight:19,fontWeight:"700",color:"#A3342B"},
+  otherAlertsCard:{padding:14,borderRadius:18,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,gap:10},
+  muteAllButton:{minHeight:44,flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:8},
+  muteAllText:{fontSize:13,fontWeight:"700",color:colors.primaryDark},
+  compactAlertItem:{gap:9,paddingVertical:12,borderTopWidth:1,borderTopColor:colors.border},
+  compactAlertTop:{flexDirection:"row",alignItems:"center",gap:8},
+  compactPatient:{fontSize:16,lineHeight:23,fontWeight:"800",color:colors.text},
+  compactDetail:{fontSize:14,lineHeight:20,color:colors.muted},
+  compactStatus:{paddingVertical:5,paddingHorizontal:8,borderRadius:8,backgroundColor:"#FFF1ED"},
+  compactStatusText:{fontSize:11,lineHeight:16,fontWeight:"700",color:"#9A3A30"},
+  compactActions:{flexDirection:"row",alignItems:"center",gap:8,flexWrap:"wrap"},
+  compactCallButton:{minHeight:44,paddingHorizontal:15,borderRadius:10,backgroundColor:"#A83B31",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:7},
+  compactCallText:{color:colors.white,fontSize:14,fontWeight:"800"},
+  compactOutlineButton:{minHeight:44,paddingHorizontal:14,borderWidth:1,borderColor:colors.border,borderRadius:10,justifyContent:"center"},
+  compactOutlineText:{color:colors.primaryDark,fontSize:14,fontWeight:"700"},
+  compactMuteButton:{width:44,height:44,alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:colors.border,borderRadius:10},
+  showMoreButton:{minHeight:44,borderTopWidth:1,borderTopColor:colors.border,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5,paddingTop:8},
+  showMoreText:{color:colors.primaryDark,fontSize:14,lineHeight:20,fontWeight:"800"},
+  notificationCard:{padding:14,borderWidth:1,borderColor:colors.border,borderRadius:16,backgroundColor:colors.surface,gap:7},
+  notificationRow:{flexDirection:"row",alignItems:"center",gap:10},
+  notificationIcon:{width:40,height:40,borderRadius:12,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
+  notificationTitle:{fontSize:16,lineHeight:23,fontWeight:"800",color:colors.text},
+  notificationCaption:{fontSize:13,lineHeight:19,color:colors.muted},
+  notificationHint:{fontSize:13,lineHeight:19,color:colors.muted},
+  notificationError:{fontSize:13,lineHeight:19,color:"#9A3A30"},
   safe: {flex:1,backgroundColor:colors.background}, shell:{flex:1}, scroll:{flex:1},
   content:{width:"100%",maxWidth:620,alignSelf:"center",paddingHorizontal:18,paddingTop:8,paddingBottom:20,gap:14},
   header:{minHeight:44,flexDirection:"row",alignItems:"center",gap:9},
