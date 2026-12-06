@@ -45,10 +45,9 @@ export default function FamilyHomeScreen() {
     return () => subscription.remove();
   }, []);
 
-  // The original implementation compared 'now' to the dose's T+50-second
-  // timestamp. Reopening the app later in the day therefore showed a red
-  // alert but never rang. Ring once per newly observed batch when a caregiver
-  // actually opens this screen, then stop after 60 seconds.
+  // Ring once per newly observed overdue batch while this screen is open.
+  // The local OS notification is separately scheduled by the caregiver provider.
+  // Dismissing audio never changes medication intake confirmation.
   useEffect(() => {
     if (!caregiverAlerts.enabled || !foreground || !user?.uid || !audibleKey) return;
     const fresh = newCaregiverRingDoseIds(user.uid, audibleKey.split("|"), rungSession.current);
@@ -90,7 +89,6 @@ export default function FamilyHomeScreen() {
 
   function stopCurrentSound() {
     if (autoStopTimer.current) clearTimeout(autoStopTimer.current);
-    if (testStopTimer.current) clearTimeout(testStopTimer.current);
     setAutoRinging(false);
   }
   async function silenceDose(doseId: string) {
