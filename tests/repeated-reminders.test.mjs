@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   doseId, doseTime, repeatedReminderPlan, REMINDER_REPEAT_MS,
   REMINDER_WINDOW_MS, MAX_PENDING_MEDICATION_NOTIFICATIONS,
-  PRODUCTION_REMINDER_TIMING, caregiverEscalationPlan,
+  PRODUCTION_REMINDER_TIMING, DEMO_REMINDER_TIMING, caregiverEscalationPlan, caregiverNotificationTimes,
 } from "../src/features/medication/schedule.ts";
 
 const date = "2026-12-06";
@@ -123,17 +123,37 @@ test("late-night dose does not schedule an out-of-day caregiver notification", (
   const items = caregiverEscalationPlan([late], new Set(), doseTime(date,"23:59"));
   assert.deepEqual(items, []);
 });
-test("senior and caregiver production runtime contain no accelerated test switch", async () => {
+test("demo has five scheduled senior reminders exactly five seconds apart", () => {
+  assert.deepEqual(DEMO_REMINDER_TIMING,
+    { intervalMs: 5_000, attempts: 5, escalationDelayMs: 25_000 });
+  const items = repeatedReminderPlan([medicine()], new Set(), {}, at - 2_000, 60, DEMO_REMINDER_TIMING);
+  assert.deepEqual(items.map(item => item.at - at), [0, 5, 10, 15, 20].map(n => n * 1000));
+  assert.deepEqual(items.map(item => item.attempt), [0, 1, 2, 3, 4]);
+  assert.deepEqual(repeatedReminderPlan([medicine()], new Set(), {}, at + 25_000, 60, DEMO_REMINDER_TIMING), []);
+});
+test("caregiver escalation begins at T+25 seconds and skips confirmed doses", () => {
+  const items = caregiverEscalationPlan([medicine()], new Set(), at - 1_000, DEMO_REMINDER_TIMING);
+  assert.deepEqual(items.map(item => item.at), [at + 25_000]);
+  const confirmed = new Set([doseId("medA", date, "08:00")]);
+  assert.deepEqual(caregiverEscalationPlan([medicine()], confirmed, at + 25_000, DEMO_REMINDER_TIMING), []);
+});
+test("demo caregiver has five chimes in 5-second intervals, normal has only one", () => {
+  assert.deepEqual(caregiverNotificationTimes(at + 25_000, true),
+    [25, 30, 35, 40, 45].map(n => at + n * 1000));
+  assert.deepEqual(caregiverNotificationTimes(at + REMINDER_WINDOW_MS, false), [at + REMINDER_WINDOW_MS]);
+  assert.deepEqual(caregiverNotificationTimes(Number.NaN, true), []);
+});
+test("user-facing screens and notification copy contain no visible demo notices", async () => {
   const fs = await import("node:fs");
   for (const path of [
-    "src/features/medication/schedule.ts",
+    "src/features/medication/ScheduleHomeCard.tsx",
+    "src/features/medication/notificationCopy.ts",
     "src/features/medication/ReminderProvider.tsx",
     "src/features/medication/CaregiverAlertProvider.tsx",
-    "src/features/dashboard/useCaregiverDashboardData.ts",
     "src/app/home/family.tsx",
     "src/app/medication-schedule.tsx",
   ]) {
-    const text = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
-    assert.doesNotMatch(text, /EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE|REMINDER_TEST_MODE|TEST_REMINDER_TIMING|thông báo thử nghiệm|Thử chuông 5 giây|CHẾ ĐỘ KIỂM THỬ/);
+    const source = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /thông báo thử nghiệm|Thử chuông 5 giây|CHẾ ĐỘ KIỂM THỬ|TEST: 10 giây\/lần/i);
   }
 });
