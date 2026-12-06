@@ -186,7 +186,7 @@ export function caregiverEscalationPlan(
   medications: readonly ScheduleMedication[],
   confirmedIds: ReadonlySet<string>,
   now = Date.now(),
-  timing: ReminderTiming = reminderTiming(),
+  timing: ReminderTiming = PRODUCTION_REMINDER_TIMING,
 ): CaregiverEscalation[] {
   const escalationDelayMs = timing.escalationDelayMs;
   if (escalationDelayMs === null) return [];
