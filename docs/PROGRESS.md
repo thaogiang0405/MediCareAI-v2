@@ -229,3 +229,14 @@ Các thay đổi giao diện đã được ghi lên nhánh main của GitHub. M�
 - Follow-up review found and corrected a Firestore Rules test collection-reference construction bug and hardened metric-type validation against inherited object keys. These corrections still require test execution; no Rules deployment has occurred.
 
 - Phase 08 UI implementation started: added a dedicated health screen for senior owners and connected caregivers, with metric entry/editing, recent overview, filtered history and a lightweight trend chart. The screen uses the existing health Firestore service and connection listener; caregiver access remains read-only. Changes require local typecheck/lint/tests and iPhone validation. No Firebase Rules deployment.
+
+
+## Phase 09 — CI security coverage audit (05/12/2026)
+
+- Baseline: `main` at `ff28b8f485fc0bf8ca01d45a38abba2ecd8602f2` (PR #10 merged on 03/12/2026). PRs #7–#10 are merged; PR #4 remains open. Historical Phase 07/08 "in progress" notes above describe older branch checkpoints, not the current merged main.
+- GitHub connector inspection verified the presence of Auth, role-protected routes, medication, family-connection, health and prescription data paths, Firestore Rules, Storage Rules and integration test source. A complete local runtime/device security audit remains pending.
+- The existing quality workflow ran TypeScript, ESLint, unit tests, Auth Emulator, Firestore Rules Emulator, syntax checks and Expo Doctor, but omitted the existing `tests/storage.integration.mjs` and `tests/prescription-chunks.integration.mjs` suites.
+- On `feature/phase-09-ci-security-coverage`, changed the workflow dependency install from `npm install --no-audit --no-fund` to `npm ci --no-audit --no-fund` for lockfile-reproducible CI. Added `npm run test:prescriptions` and `npm run test:storage` to cover prescription image-chunk access, legacy Storage read restrictions and caregiver revocation. Both scripts already exist in `package.json`; no dependency or Rules changes.
+- **Verification pending:** this checkpoint is source review and workflow editing only. Do not mark either added test suite green until a GitHub Actions run completes. No local `npm ci`, typecheck, lint, test, Expo Doctor, iPhone or Firebase staging execution has been performed in this environment.
+- No Firestore/Storage Rules deploy, Firebase production operations, merges, new dependencies, billing changes or real health-data tests were performed.
+- Next: review the new CI run and fix any failing test or emulator setup in this branch; confirm existing route/data tests and inspect staging-vs-repository Rules before any cloud deployment. Owner iPhone acceptance is required before merge.

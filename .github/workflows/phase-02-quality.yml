@@ -41,7 +41,7 @@ jobs:
           java-version: '21'
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript
         run: npm run typecheck
@@ -57,6 +57,12 @@ jobs:
 
       - name: Firestore Rules Emulator tests
         run: npm run test:rules
+
+      - name: Prescription Firestore chunks Emulator tests
+        run: npm run test:prescriptions
+
+      - name: Legacy Storage access and revocation Emulator tests
+        run: npm run test:storage
 
       - name: Local Ollama proxy JavaScript syntax
         run: node --check scripts/phase07-ollama-proxy.mjs
