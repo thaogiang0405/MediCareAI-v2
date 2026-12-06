@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { medicationSoundPolicy } from "./medicationSoundPolicy";
-import { CAREGIVER_CHIME_COUNT, caregiverChimeTimes, REMINDER_TEST_MODE, type ReminderEvent } from "./schedule";
+import { type ReminderEvent } from "./schedule";
 import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
@@ -115,9 +115,7 @@ export async function notificationPermission(ask = false): Promise<boolean> {
   }
   await Notifications.setNotificationCategoryAsync(category, [
     { identifier: REMINDER_ACTION_TAKEN, buttonTitle: "Đã uống thuốc", options: { opensAppToForeground: true } },
-    ...(!REMINDER_TEST_MODE ? [
-      { identifier: REMINDER_ACTION_SNOOZE, buttonTitle: "Nhắc lại sau 10 phút", options: { opensAppToForeground: true } },
-    ] : []),
+    { identifier: REMINDER_ACTION_SNOOZE, buttonTitle: "Nhắc lại sau 10 phút", options: { opensAppToForeground: true } },
   ]);
   let permission = await Notifications.getPermissionsAsync();
   if (ask && !permission.granted && permission.canAskAgain) {
@@ -133,8 +131,7 @@ function notificationContent(uid: string, event: ReminderEvent, showDetails: boo
   const m = event.dose.medication;
   return {
     ...seniorReminderCopy(
-      event.dose.time, event.attempt, REMINDER_TEST_MODE ? 5 : 20,
-      REMINDER_TEST_MODE, showDetails ? { name: m.name, dosage: m.dosage, dosageUnit: m.dosageUnit } : null,
+      event.dose.time, showDetails ? { name: m.name, dosage: m.dosage, dosageUnit: m.dosageUnit } : null,
     ),
     data: {
       namespace, ownerUid: uid, doseId: event.dose.id,
@@ -211,8 +208,10 @@ export function clearMedicationReminders() {
 // Caregiver alerts are LOCAL notifications on the connected family device.
 // They cannot wake an unregistered/offline caregiver device remotely.
 // The authoritative shared Firestore schedule and intake logs determine state.
+// Retain the legacy namespace to cancel old 10-second test notifications
+// on next reconciliation. New OS channel uses a real-world label.
 const caregiverNamespace = "medicare-ai-v2-caregiver-test-alert";
-const caregiverChannel = "medication-family-repeat-test-v2";
+const caregiverChannel = "medication-family-overdue-v1";
 
 export type CaregiverAlertRequest = {
   seniorUid: string;
@@ -227,7 +226,7 @@ export async function caregiverNotificationPermission(ask = false): Promise<bool
   const Notifications = await loadNotifications();
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(caregiverChannel, {
-      name: "Cảnh báo thuốc cần gọi kiểm tra (thử nghiệm)",
+      name: "Cảnh báo thuốc chưa xác nhận",
       importance: Notifications.AndroidImportance.HIGH,
       sound: "default",
       vibrationPattern: [0, 450, 200, 450, 200, 450],
@@ -254,22 +253,19 @@ export function reconcileCaregiverAlerts(
     const Notifications = await loadNotifications();
     const scheduled = (await Notifications.getAllScheduledNotificationsAsync())
       .filter(item => item.content.data?.namespace === caregiverNamespace);
-    // Keep a margin below iOS's 64 pending notification request ceiling.
-    // Five independent chimes at T+50..T+90 seconds in the opt-in fast test.
-    // The OS controls actual delivery; spacing is not a continuous ringtone.
+    // One future OS notification per overdue dose, not test chime bursts.
     const desired = alerts === null ? null : new Map(
-      alerts.flatMap(item => caregiverChimeTimes(item.at).map((at, attempt) => ({
-        ...item, at, attempt, escalationAt: item.at,
-      })))
-        .sort((a, b) => a.at - b.at || a.doseId.localeCompare(b.doseId))
+      alerts
         .filter(item => item.at > Date.now() + 1000)
+        .sort((a, b) => a.at - b.at || a.doseId.localeCompare(b.doseId))
         .slice(0, 60)
-        .map(item => [caregiverRequestId(familyUid, item), item]));
+        .map(item => [caregiverRequestId(familyUid, item), item]),
+    );
     const existing = new Set<string>();
     for (const item of scheduled) {
       if (!active()) return 0;
       const target = desired?.get(item.identifier);
-      const copy = target ? caregiverReminderCopy(target.scheduledTime, target.attempt, CAREGIVER_CHIME_COUNT) : null;
+      const copy = target ? caregiverReminderCopy(target.scheduledTime) : null;
       const keep = item.content.data?.familyUid === familyUid
         && (desired === null || !!target && item.content.title === copy?.title && item.content.body === copy.body);
       if (keep) existing.add(item.identifier);
@@ -281,7 +277,7 @@ export function reconcileCaregiverAlerts(
       if (!active()) return count;
       if (item.at <= Date.now() + 1000) continue;
       if (!existing.has(identifier)) {
-        const copy = caregiverReminderCopy(item.scheduledTime, item.attempt, CAREGIVER_CHIME_COUNT);
+        const copy = caregiverReminderCopy(item.scheduledTime);
         await Notifications.scheduleNotificationAsync({
           identifier,
           content: {
@@ -290,7 +286,7 @@ export function reconcileCaregiverAlerts(
               namespace: caregiverNamespace,
               familyUid, seniorUid: item.seniorUid,
               doseId: item.doseId, at: item.at,
-              escalationAt: item.escalationAt,
+              escalationAt: item.at,
             },
             sound: "default",
           },
