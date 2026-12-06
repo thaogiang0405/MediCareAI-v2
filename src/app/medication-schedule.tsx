@@ -185,7 +185,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
       </View>
       <Text style={s.reminderMessage}>{reminders.supported?reminders.message||"Bật để xin quyền và lập nhắc nhở. Mặc định nội dung trên màn hình khóa không chứa tên thuốc.":"Thiết bị này chưa hỗ trợ nhắc nhở."}</Text>
       {reminders.supported&&<Text style={s.reminderMessage}>
-        Ứng dụng nhắc theo giờ đã đặt, lặp mỗi 3 phút trong tối đa 60 phút nếu chưa xác nhận. Âm thông báo có thể phát khi khóa màn hình hoặc thoát ứng dụng nếu đã cấp quyền. Trên iPhone, chế độ im lặng hoặc Tập trung có thể tắt tiếng. Đây là âm báo hệ thống, không phải Báo thức Đồng hồ.
+        Ứng dụng nhắc theo lịch đã đặt đến khi bạn xác nhận. Âm thông báo có thể phát khi khóa màn hình nếu đã cấp quyền. Chế độ im lặng hoặc Tập trung trên iPhone có thể tắt tiếng thông báo.
       </Text>}
       <View style={s.row}>
         <Text style={[s.muted,s.flex]}>Hiện tên thuốc và liều dùng trong thông báo (có thể xuất hiện trên màn hình khóa)</Text>
@@ -210,9 +210,9 @@ const s=StyleSheet.create({
   status:{maxWidth:"48%",fontSize:12,fontWeight:"800",textAlign:"center",paddingVertical:6,paddingHorizontal:9,borderRadius:8,overflow:"hidden"},
   green:{backgroundColor:"#E7F5EB",color:"#20613A"},neutral:{backgroundColor:"#F0F2F4",color:"#59636E"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},red:{backgroundColor:"#FCE8E6",color:"#A3342B"},
   reminderMessage:{color:colors.text,fontSize:14,lineHeight:20},syncTime:{color:colors.primaryDark,fontSize:13,fontWeight:"700"},
-  dueWarning:{padding:16,backgroundColor:"#FFF0DA",borderWidth:1,borderColor:"#DAA34B",borderRadius:14,gap:6},
-  dueTitle:{fontSize:18,lineHeight:25,fontWeight:"800",color:"#75430B"},
-  dueCopy:{fontSize:16,lineHeight:23,color:"#75430B"},
+  dueWarning:{padding:16,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border,borderRadius:14,gap:6},
+  dueTitle:{fontSize:18,lineHeight:25,fontWeight:"800",color:colors.primaryDark},
+  dueCopy:{fontSize:16,lineHeight:23,color:colors.text},
   warning:{color:colors.warning,fontSize:14,lineHeight:20,padding:4},error:{color:"#A3342B",fontSize:15,lineHeight:21},
   detailButton:{minHeight:44,justifyContent:"center",alignSelf:"flex-start"},history:{borderTopWidth:1,borderColor:colors.border,paddingTop:10,gap:5},
 });

@@ -19,7 +19,7 @@ test("medication details are shown only after user opts in", () => {
 test("caregiver message reflects one real 60-minute follow-up without a medical conclusion", () => {
   const copy = caregiverReminderCopy("09:00");
   assert.match(copy.title, /Cần liên hệ người thân/);
-  assert.match(copy.body, /chưa có xác nhận sau 60 phút/);
+  assert.match(copy.body, /chưa có xác nhận theo lịch/);
   assert.match(copy.body, /09:00/);
   assert.doesNotMatch(copy.title + copy.body, /chưa uống|bỏ liều|khẩn cấp|cấp cứu|thử nghiệm|\d+\/5/i);
 });

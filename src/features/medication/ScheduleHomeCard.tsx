@@ -56,9 +56,9 @@ export default function ScheduleHomeCard() {
               </View>
             </View>
 
-            {dueNow > 0 && <View style={{padding:12,borderRadius:12,backgroundColor:"#FFF0DA",gap:4}}>
-              <Text style={{fontSize:17,fontWeight:"800",color:"#75430B"}}>Có {dueNow} liều thuốc đến giờ chưa xác nhận</Text>
-              <Text style={{fontSize:15,lineHeight:21,color:"#75430B"}}>Mở lịch thuốc để xác nhận đã uống hoặc hoãn nhắc 10 phút.</Text>
+            {dueNow > 0 && <View style={{padding:12,borderRadius:12,backgroundColor:colors.soft,gap:4}}>
+              <Text style={{fontSize:17,fontWeight:"800",color:colors.primaryDark}}>Có {dueNow} liều thuốc đến giờ chưa xác nhận</Text>
+              <Text style={{fontSize:15,lineHeight:21,color:colors.primaryDark}}>Mở lịch thuốc để xác nhận đã uống hoặc hoãn nhắc 10 phút.</Text>
             </View>}
             {nextDose ? (
               <View style={styles.nextDose}>

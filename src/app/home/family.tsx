@@ -178,7 +178,7 @@ export default function FamilyHomeScreen() {
             </View>
             <>
               <View style={s.alertOptIn}>
-                <Text style={s.alertOptInLabel}>Nhận cảnh báo khi người thân chưa xác nhận uống thuốc sau 60 phút</Text>
+                <Text style={s.alertOptInLabel}>Nhận thông báo khi người thân chưa xác nhận uống thuốc</Text>
                 <Switch accessibilityLabel="Bật cảnh báo uống thuốc chưa xác nhận cho người thân"
                   value={caregiverAlerts.enabled}
                   disabled={!caregiverAlerts.supported || caregiverAlerts.busy}
@@ -232,7 +232,7 @@ export default function FamilyHomeScreen() {
                   ? "Đang xác minh lịch thuốc và kết nối. Chưa thể kết luận có hay không có cảnh báo."
                   : caregiverAlerts.enabled
                     ? "Chưa có liều nào đạt mốc cần gọi nhắc."
-                    : "Bật công tắc để nhận thông báo khi người thân chưa xác nhận uống thuốc sau 60 phút."}
+                    : "Bật thông báo để kịp thời liên hệ và hỗ trợ người thân."}
               </Text>}
               {!!caregiverAlerts.status && <Text style={s.alertSyncHint} numberOfLines={2}>{caregiverAlerts.status}</Text>}
             </>
@@ -250,7 +250,7 @@ export default function FamilyHomeScreen() {
               const seniorUid = alert.connection.seniorUid;
               return <View key={seniorUid + ":" + alert.doseId} style={s.alertItem}>
                 <Text style={s.alertPerson}>{alert.connection.seniorDisplayName || "Người cao tuổi"} · Liều {alert.scheduledTime}</Text>
-                <Text style={s.alertDetail}>Liều theo lịch vẫn chưa có xác nhận sau 60 phút. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
+                <Text style={s.alertDetail}>Liều theo lịch chưa có xác nhận. Vui lòng gọi kiểm tra và hỗ trợ.</Text>
                 <View style={s.alertActions}>
                   <Pressable accessibilityRole="button" onPress={() => void callSenior(seniorUid, alert.doseId)} style={({pressed}) => [s.callButton,pressed && s.pressed]}>
                     <PhoneCall size={18} color={colors.white}/><Text style={s.callText}>Gọi nhắc ngay</Text>

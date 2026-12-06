@@ -257,7 +257,7 @@ export function reconcileCaregiverAlerts(
     // intervals for the opt-in demo. Same namespace cancels stale requests.
     const desired = alerts === null ? null : new Map(
       alerts.flatMap(item => caregiverNotificationTimes(item.at).map(at => ({
-        ...item, at, escalationAt: item.escalationAt,
+        ...item, at, escalationAt: item.at,
       })))
         .filter(item => item.at > Date.now() + 1000)
         .sort((a, b) => a.at - b.at || a.doseId.localeCompare(b.doseId))
@@ -289,7 +289,7 @@ export function reconcileCaregiverAlerts(
               namespace: caregiverNamespace,
               familyUid, seniorUid: item.seniorUid,
               doseId: item.doseId, at: item.at,
-              escalationAt: item.at,
+              escalationAt: item.escalationAt,
             },
             sound: "default",
           },
