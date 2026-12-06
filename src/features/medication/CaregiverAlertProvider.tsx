@@ -166,7 +166,7 @@ export function CaregiverAlertProvider({ children }: { children: ReactNode }) {
         }
       }
       await reconcileCaregiverAlerts(uid, all, check);
-      inform("Đã cập nhật cảnh báo cho các liều chưa xác nhận sau 60 phút. Thông báo được đặt trên thiết bị này khi đã cấp quyền.");
+      inform("Đã đồng bộ cảnh báo uống thuốc chưa xác nhận trên thiết bị này.");
     }
     void sync().catch(() => inform("Không thể lên lịch cảnh báo. Hãy kiểm tra quyền thông báo và kết nối."));
     return () => { alive = false; };

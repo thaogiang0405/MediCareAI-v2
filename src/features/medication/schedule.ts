@@ -118,8 +118,12 @@ export const REMINDER_REPEAT_MS = 3 * 60 * 1000;
 export const REMINDER_WINDOW_MS = 60 * 60 * 1000;
 export const MAX_PENDING_MEDICATION_NOTIFICATIONS = 60; // below iOS 64-request limit
 
-// The app always uses real reminder timing; no development flag can silently
-// accelerate dose notifications on a senior's device.
+// Demo timing is opt-in only on staging/emulator; its configuration is never
+// displayed in the senior or caregiver interface.
+export const REMINDER_DEMO_MODE =
+  process.env.EXPO_PUBLIC_MEDICATION_REMINDER_TEST_MODE === "true"
+  && (process.env.EXPO_PUBLIC_FIREBASE_MODE === "staging"
+    || process.env.EXPO_PUBLIC_FIREBASE_MODE === "emulator");
 export type ReminderTiming = {
   intervalMs: number;
   attempts: number;
@@ -128,6 +132,12 @@ export type ReminderTiming = {
 export const PRODUCTION_REMINDER_TIMING: ReminderTiming = {
   intervalMs: REMINDER_REPEAT_MS, attempts: 20, escalationDelayMs: REMINDER_WINDOW_MS,
 };
+export const DEMO_REMINDER_TIMING: ReminderTiming = {
+  intervalMs: 5_000, attempts: 5, escalationDelayMs: 25_000,
+};
+export function reminderTiming(): ReminderTiming {
+  return REMINDER_DEMO_MODE ? DEMO_REMINDER_TIMING : PRODUCTION_REMINDER_TIMING;
+}
 export type ReminderEvent = { dose: Dose; at: number; attempt: number };
 export type CaregiverEscalation = { dose: Dose; at: number };
 
@@ -139,7 +149,7 @@ export function repeatedReminderPlan(
   snoozedUntil: Readonly<Record<string, number>> = {},
   now = Date.now(),
   limit = MAX_PENDING_MEDICATION_NOTIFICATIONS,
-  timing: ReminderTiming = PRODUCTION_REMINDER_TIMING,
+  timing: ReminderTiming = reminderTiming(),
 ): ReminderEvent[] {
   if (!Number.isFinite(now) || !Number.isInteger(limit) || limit <= 0) return [];
   const today = vietnamDate(now);
@@ -186,7 +196,7 @@ export function caregiverEscalationPlan(
   medications: readonly ScheduleMedication[],
   confirmedIds: ReadonlySet<string>,
   now = Date.now(),
-  timing: ReminderTiming = PRODUCTION_REMINDER_TIMING,
+  timing: ReminderTiming = reminderTiming(),
 ): CaregiverEscalation[] {
   const escalationDelayMs = timing.escalationDelayMs;
   if (escalationDelayMs === null) return [];
@@ -198,6 +208,13 @@ export function caregiverEscalationPlan(
     .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
 }
 
-// The OS emits one local alert for each overdue dose. Audio on the open
-// caregiver screen is a separate, time-bounded foreground convenience.
-export const CAREGIVER_FOREGROUND_RING_MS = 60_000;
+// The open caregiver screen only rings in the foreground. Demo chimes are
+// short and bounded; the normal cadence remains 60 minutes for escalation.
+export const CAREGIVER_DEMO_CHIME_COUNT = 5;
+export const CAREGIVER_FOREGROUND_RING_MS = REMINDER_DEMO_MODE ? 5_000 : 60_000;
+export function caregiverNotificationTimes(escalationAt: number, demo = REMINDER_DEMO_MODE): number[] {
+  if (!Number.isFinite(escalationAt)) return [];
+  const day = vietnamDate(escalationAt);
+  return (demo ? Array.from({ length: CAREGIVER_DEMO_CHIME_COUNT }, (_, i) => escalationAt + 5_000 * i)
+    : [escalationAt]).filter(at => vietnamDate(at) === day);
+}

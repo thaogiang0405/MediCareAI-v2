@@ -20,6 +20,6 @@ export function caregiverReminderCopy(time: string) {
   return {
     title: "MediCare AI · Cần liên hệ người thân",
     body: "Liều thuốc theo lịch " + time +
-      " vẫn chưa có xác nhận sau 60 phút. Vui lòng gọi kiểm tra và hỗ trợ người thân.",
+      " vẫn chưa có xác nhận theo lịch. Vui lòng gọi kiểm tra và hỗ trợ người thân.",
   };
 }

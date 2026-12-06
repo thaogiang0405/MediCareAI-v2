@@ -137,7 +137,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
       const syncedAt = Date.now();
       setLastSync({ uid, at: syncedAt });
       void AsyncStorage.setItem(syncKey(uid), String(syncedAt)).catch(() => {});
-      giveFeedback("Đã cập nhật lịch nhắc thuốc: " + count + " thông báo sắp tới, nhắc lại mỗi 3 phút trong tối đa 60 phút nếu chưa xác nhận." + (exact ? "" : " Android chưa cấp quyền báo thức chính xác; giờ nhắc có thể trễ."));
+      giveFeedback("Đã cập nhật " + count + " thông báo nhắc uống thuốc theo lịch." + (exact ? "" : " Android chưa cấp quyền báo thức chính xác; giờ nhắc có thể trễ."));
     }
     void sync().catch(() => giveFeedback("Không thể đồng bộ nhắc nhở. Kiểm tra quyền và mở lại ứng dụng."));
     return () => { active = false; };

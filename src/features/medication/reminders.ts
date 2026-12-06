@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { medicationSoundPolicy } from "./medicationSoundPolicy";
-import { type ReminderEvent } from "./schedule";
+import { caregiverNotificationTimes, type ReminderEvent } from "./schedule";
 import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
 
 const namespace = "medicare-ai-v2-medication";
@@ -253,9 +253,12 @@ export function reconcileCaregiverAlerts(
     const Notifications = await loadNotifications();
     const scheduled = (await Notifications.getAllScheduledNotificationsAsync())
       .filter(item => item.content.data?.namespace === caregiverNamespace);
-    // One future OS notification per overdue dose, not test chime bursts.
+    // Local caregiver notifications: one in real time, five at five-second
+    // intervals for the opt-in demo. Same namespace cancels stale requests.
     const desired = alerts === null ? null : new Map(
-      alerts
+      alerts.flatMap(item => caregiverNotificationTimes(item.at).map(at => ({
+        ...item, at, escalationAt: item.escalationAt,
+      })))
         .filter(item => item.at > Date.now() + 1000)
         .sort((a, b) => a.at - b.at || a.doseId.localeCompare(b.doseId))
         .slice(0, 60)
