@@ -13,6 +13,11 @@ test("schedule honors dates and does not invent missing fields",()=>{
   assert.equal(isScheduleMedication({...med,intakeTimes:[]}),false);
   assert.equal(buildDoses([{...med,status:"inactive"}],"2026-11-28").length,0);
 });
+test("schedule preserves an optional medication photo reference without requiring it",()=>{
+  assert.equal(isScheduleMedication({...med,imageId:"medication-photo-1"}),true);
+  assert.equal(isScheduleMedication({...med,imageId:null}),true);
+  assert.equal(isScheduleMedication({...med,imageId:42}),false);
+});
 test("distinct canonical IDs and explicit status",()=>{
   const d=buildDoses([med],"2026-11-28")[0];
   assert.equal(d.id,doseId("m1","2026-11-28","08:00"));
