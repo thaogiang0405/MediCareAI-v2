@@ -13,6 +13,13 @@
     "plugins": [
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "MediCare AI cần quyền camera để chụp ảnh thuốc và đơn thuốc.",
+          "photosPermission": "MediCare AI cần quyền thư viện để bạn chọn ảnh thuốc và đơn thuốc."
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": "MediCare AI cần quyền truy cập micro để chuyển giọng nói thành văn bản.",

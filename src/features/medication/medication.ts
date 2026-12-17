@@ -2,6 +2,7 @@ import type { User } from "firebase/auth";
 import {
   addDoc,
   collection,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -20,8 +21,21 @@ import { deleteUnlinkedPrescriptionImage, uploadPrescriptionImage, type Prescrip
 import type { Profile } from "@/features/profile/profile";
 import { medicationValidationError, type MedicationDraft } from "./validation";
 import { buildDoses, doseTime, isScheduleMedication, shiftDate, vietnamDate, type Dose, type ScheduleMedication } from "./schedule";
+import {
+  deleteMedicationPhoto, medicationPhotoReference, prepareMedicationPhoto, writeMedicationPhoto,
+  type MedicationPhotoChange, type MedicationPhotoReference,
+} from "./medicationPhotoStorage";
 
 export type MedicationStatus = "active" | "inactive" | "deleted";
+export class MedicationPhotoConflictError extends Error {
+  readonly code = "medication-photo-conflict";
+
+  constructor() {
+    super("medication-photo-conflict");
+    this.name = "MedicationPhotoConflictError";
+  }
+}
+
 export type MedicationRequestType = "create" | "update" | "stop" | "delete";
 export type MedicationRequestStatus = "pending" | "approved" | "rejected";
 export type MedicationNotificationType =
@@ -34,6 +48,7 @@ export type MedicationNotificationDecision = "approved" | "rejected" | null;
 export type MedicationRecord = MedicationDraft & {
   id: string;
   ownerUid: string;
+  photo: MedicationPhotoReference | null;
   createdByUid: string;
   updatedByUid: string;
   status: MedicationStatus;
@@ -162,12 +177,14 @@ function notificationData(
 }
 
 function toRecord(id: string, data: Record<string, unknown>): MedicationRecord {
+  const ownerUid = typeof data.ownerUid === "string" ? data.ownerUid : "";
   const intakeTimes = Array.isArray(data.intakeTimes)
     ? data.intakeTimes.filter((value): value is string => typeof value === "string")
     : [];
   return {
     id,
-    ownerUid: typeof data.ownerUid === "string" ? data.ownerUid : "",
+    ownerUid,
+    photo: medicationPhotoReference(ownerUid, id, data),
     name: typeof data.name === "string" ? data.name : "",
     strengthText: typeof data.strengthText === "string" ? data.strengthText : "",
     dosage: typeof data.dosage === "string" ? data.dosage : "",
@@ -330,10 +347,17 @@ export async function createMedication(
   profile: Profile,
   seniorUid: string,
   draft: MedicationDraft,
+  photo?: MedicationPhotoChange,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
-  await addDoc(medicationCollection(seniorUid), {
+  const medicationRef = doc(medicationCollection(seniorUid));
+  const batch = writeBatch(database());
+  const image = photo?.kind === "replace"
+    ? writeMedicationPhoto(batch, seniorUid, medicationRef.id, prepareMedicationPhoto(medicationRef, photo))
+    : null;
+  await batch.set(medicationRef, {
     ...draft,
+    ...(image ? { image } : {}),
     ownerUid: seniorUid,
     createdByUid: user.uid,
     updatedByUid: user.uid,
@@ -342,7 +366,7 @@ export async function createMedication(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     revision: 1,
-  });
+  }).commit();
 }
 
 async function updateMedicationRecord(
@@ -354,9 +378,13 @@ async function updateMedicationRecord(
   status: MedicationStatus,
   notificationType: "medication_stopped" | "medication_reactivated" | null = null,
   expectedCurrentStatus: MedicationStatus | null = null,
+  photo?: MedicationPhotoChange,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   const ref = doc(database(), "elderlyProfiles", seniorUid, "medications", medication.id);
+  const expectedImageId = medication.photo?.id ?? null;
+  const expectedImageKind = medication.photo?.kind;
+  const prepared = photo?.kind === "replace" ? prepareMedicationPhoto(ref, photo) : null;
   await runTransaction(database(), async transaction => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error("not-found");
@@ -368,6 +396,10 @@ async function updateMedicationRecord(
     ) {
       throw new Error("not-editable");
     }
+    const currentPhoto = photo ? medicationPhotoReference(seniorUid, ref.id, current) : null;
+    if (photo && ((currentPhoto?.id ?? null) !== expectedImageId || currentPhoto?.kind !== expectedImageKind)) {
+      throw new MedicationPhotoConflictError();
+    }
     // Preserve the legacy M3.2 document path and upgrade its fields on the first edit.
     const createdByUid = typeof current.createdByUid === "string" ? current.createdByUid : seniorUid;
     const existingIntakeTimes = Array.isArray(current.intakeTimes) && current.intakeTimes.length > 0
@@ -376,9 +408,16 @@ async function updateMedicationRecord(
     const existingFrequency = Array.isArray(current.intakeTimes) && current.intakeTimes.length > 0
       ? (typeof current.frequency === "number" ? current.frequency : existingIntakeTimes.length)
       : 1;
+    const imageChanges = photo ? {
+      image: prepared ? writeMedicationPhoto(transaction, seniorUid, ref.id, prepared) : deleteField(),
+      imageStoragePath: deleteField(),
+      catalogImageId: deleteField(),
+    } : {};
+    if (photo) deleteMedicationPhoto(transaction, ref, currentPhoto);
 
     transaction.update(ref, {
       ...changes,
+      ...imageChanges,
       ownerUid: seniorUid,
       createdByUid,
       dosage: typeof changes.dosage === "string" ? changes.dosage : (typeof current.dosage === "string" ? current.dosage : ""),
@@ -414,13 +453,14 @@ export async function saveMedication(
   seniorUid: string,
   medication: MedicationRecord | null,
   draft: MedicationDraft,
+  photo?: MedicationPhotoChange,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   if (!medication) {
-    await createMedication(user, profile, seniorUid, draft);
+    await createMedication(user, profile, seniorUid, draft, photo);
     return;
   }
-  await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status);
+  await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status, null, medication.status, photo);
 }
 
 export async function stopMedication(
@@ -763,7 +803,11 @@ export function medicationErrorMessage(error: unknown): string {
       return "Firebase Storage chưa sẵn sàng. Kiểm tra Storage bucket và cấu hình EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET trước khi lưu ảnh.";
     case "storage/unauthorized":
     case "storage/unauthenticated":
-      return "Không có quyền lưu ảnh đơn thuốc. Hãy kiểm tra kết nối gia đình và Storage Rules.";
+      return "Chưa thể lưu ảnh. Vui lòng kiểm tra quyền truy cập hoặc đăng nhập lại.";
+    case "medication-photo-size":
+      return "Ảnh thuốc quá lớn hoặc không hợp lệ. Hãy chụp lại hoặc chọn ảnh khác.";
+    case "medication-photo-conflict":
+      return "Ảnh thuốc đã được thay đổi trên thiết bị khác. Hãy tải lại danh sách rồi mở lại thuốc để chỉnh sửa.";
     case "storage/retry-limit-exceeded":
       return "Mạng không ổn định nên chưa lưu được ảnh. Vui lòng thử lại.";
     case "permission-denied":
@@ -798,7 +842,9 @@ export function watchScheduleMedications(seniorUid: string, onValue: (items: Sch
     const active = snapshot.docs.map(d => ({ ...d.data(), id: d.id }))
       .filter(d => (d as Record<string, unknown>).status === "active" && (d as Record<string, unknown>).ownerUid === seniorUid);
     const valid = active.filter(isScheduleMedication);
-    onValue(valid, active.length - valid.length);
+    onValue(valid.map(item => ({
+      ...item, photo: medicationPhotoReference(seniorUid, item.id, item as unknown as Record<string, unknown>),
+    })), active.length - valid.length);
   }, onError);
 }
 

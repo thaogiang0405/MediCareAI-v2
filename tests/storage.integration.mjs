@@ -170,3 +170,19 @@ test("caregiver may clean up only their own orphan upload before a Firestore rec
   await seedLegacyStorageObject(orphanPath, new Uint8Array([1, 2, 3, 4]), customMetadata("s1", "f1", "orphan-image"));
   await assertSucceeds(deleteObject(ref(bucket("f1"), orphanPath)));
 });
+
+test("new medication uploads are denied in Storage while existing linked images stay readable", async () => {
+  await seedConnectedPair();
+  const prefix = "elderlyProfiles/s1/medications/legacy-med/photos/";
+  const path = prefix + "A".repeat(20) + ".jpg";
+  const file = ref(bucket("s1"), path);
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  await assertFails(uploadBytes(file, bytes, { contentType: "image/jpeg" }));
+  await seedLegacyStorageObject(path, bytes, {});
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), "elderlyProfiles", "s1", "medications", "legacy-med"), {
+    ownerUid: "s1", status: "active", imageStoragePath: path,
+  }));
+  await assertSucceeds(getBytes(file));
+  await assertFails(getBytes(ref(bucket("s2"), path)));
+  await assertFails(uploadBytes(file, bytes, { contentType: "image/jpeg" }));
+});

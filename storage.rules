@@ -37,6 +37,23 @@ service firebase.storage {
         && record.storagePath == 'elderlyProfiles/' + uid + '/prescriptions/' + prescriptionId + '/original.jpg';
     }
 
+    function matchesMedicationPhoto(uid, medicationId, fileName) {
+      let medicationPath = /databases/(default)/documents/elderlyProfiles/$(uid)/medications/$(medicationId);
+      return firestore.exists(medicationPath)
+        && isCurrentPhoto(firestore.get(medicationPath).data, uid, medicationId, fileName);
+    }
+
+    function isCurrentPhoto(data, uid, medicationId, fileName) {
+      return data.ownerUid == uid
+        && data.status in ['active', 'inactive']
+        && data.get('imageStoragePath', '') == 'elderlyProfiles/' + uid + '/medications/' + medicationId + '/photos/' + fileName;
+    }
+
+    match /elderlyProfiles/{uid}/medications/{medicationId}/photos/{fileName} {
+      allow get: if signedIn() && request.auth.uid == uid && isElderlyOwner(uid)
+        && matchesMedicationPhoto(uid, medicationId, fileName);
+    }
+
     match /elderlyProfiles/{uid}/prescriptions/{prescriptionId}/original.jpg {
       // Reads require both a current relationship and an active Firestore record.
       // No long-lived download URL is stored in Firestore or returned by the app.

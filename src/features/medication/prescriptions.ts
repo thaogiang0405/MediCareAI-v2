@@ -2,7 +2,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -11,12 +10,13 @@ import {
   setDoc,
   writeBatch,
   type Timestamp,
-  where,
   type Unsubscribe,
 } from "firebase/firestore";
 import { getBytes, ref } from "firebase/storage";
 import type { User } from "firebase/auth";
 import { services } from "@/lib/firebase";
+import { bytesToBase64 } from "@/lib/base64";
+import { IMAGE_CHUNK_BATCH_SIZE, imageChunkId, joinImageBase64, readImageChunks, splitImageBase64 } from "@/lib/imageChunks";
 import type { Profile } from "@/features/profile/profile";
 
 export type PrescriptionImageInput = {
@@ -57,10 +57,7 @@ export type PrescriptionRecord = {
 };
 
 const MAX_PRESCRIPTION_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_BASE64_CHARS = 11 * 1024 * 1024;
-const MAX_IMAGE_CHUNK_CHARS = 700 * 1024;
 const MAX_IMAGE_CHUNKS = 16;
-const CHUNK_BATCH_SIZE = 8;
 
 function assertPrescriptionIdentity(user: User, profile: Profile, seniorUid: string) {
   if (!services || services.auth.currentUser?.uid !== user.uid || profile.uid !== user.uid) {
@@ -82,15 +79,6 @@ function storageService() {
   return services.storage;
 }
 
-function estimateBase64Bytes(value: string) {
-  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-  return Math.max(0, Math.floor(value.length * 3 / 4) - padding);
-}
-
-function chunkDocumentId(index: number) {
-  return String(index).padStart(4, "0");
-}
-
 function prescriptionRef(seniorUid: string, prescriptionId: string) {
   return doc(firestoreService(), "elderlyProfiles", seniorUid, "prescriptions", prescriptionId);
 }
@@ -109,11 +97,7 @@ export async function uploadPrescriptionImage(
 ): Promise<PrescriptionUpload> {
   assertPrescriptionIdentity(user, profile, seniorUid);
   if (
-    !image.base64
-    || image.base64.length > MAX_BASE64_CHARS
-    || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)
-    || image.base64.length % 4 !== 0
-    || !Number.isInteger(image.width) || image.width < 1 || image.width > 2800
+    !Number.isInteger(image.width) || image.width < 1 || image.width > 2800
     || !Number.isInteger(image.height) || image.height < 1 || image.height > 2800
     || (image.source !== "camera" && image.source !== "library")
     || !Array.isArray(linkedMedicationIds) || linkedMedicationIds.length > 10
@@ -122,18 +106,9 @@ export async function uploadPrescriptionImage(
     throw new Error("invalid-prescription-image");
   }
 
-  const sizeBytes = estimateBase64Bytes(image.base64);
-  if (sizeBytes < 1 || sizeBytes > MAX_PRESCRIPTION_IMAGE_BYTES) {
-    throw new Error("invalid-prescription-image");
-  }
-
-  const chunks: string[] = [];
-  for (let offset = 0; offset < image.base64.length; offset += MAX_IMAGE_CHUNK_CHARS) {
-    chunks.push(image.base64.slice(offset, offset + MAX_IMAGE_CHUNK_CHARS));
-  }
-  if (chunks.length < 1 || chunks.length > MAX_IMAGE_CHUNKS) {
-    throw new Error("invalid-prescription-image");
-  }
+  const encoded = splitImageBase64(image.base64, MAX_PRESCRIPTION_IMAGE_BYTES, MAX_IMAGE_CHUNKS);
+  if (!encoded) throw new Error("invalid-prescription-image");
+  const { chunks, sizeBytes } = encoded;
 
   const db = firestoreService();
   const recordRef = doc(collection(db, "elderlyProfiles", seniorUid, "prescriptions"));
@@ -168,14 +143,14 @@ export async function uploadPrescriptionImage(
       status: "uploading",
     });
 
-    for (let start = 0; start < chunks.length; start += CHUNK_BATCH_SIZE) {
+    for (let start = 0; start < chunks.length; start += IMAGE_CHUNK_BATCH_SIZE) {
       const batch = writeBatch(db);
-      const end = Math.min(start + CHUNK_BATCH_SIZE, chunks.length);
+      const end = Math.min(start + IMAGE_CHUNK_BATCH_SIZE, chunks.length);
       for (let index = start; index < end; index += 1) {
         batch.set(doc(
           db,
           "elderlyProfiles", seniorUid, "prescriptions", recordRef.id,
-          "imageChunks", chunkDocumentId(index),
+          "imageChunks", imageChunkId(index),
         ), {
           ownerUid: seniorUid,
           prescriptionId: recordRef.id,
@@ -189,30 +164,9 @@ export async function uploadPrescriptionImage(
     }
 
     // Read back the private staging archive before it can be activated.
-    for (let start = 0; start < chunks.length; start += CHUNK_BATCH_SIZE) {
-      const end = Math.min(start + CHUNK_BATCH_SIZE, chunks.length);
-      const stored = await getDocs(query(
-        prescriptionChunks(seniorUid, recordRef.id),
-        where("index", ">=", start),
-        where("index", "<", end),
-        orderBy("index", "asc"),
-      ));
-      if (stored.size !== end - start) throw new Error("prescription-upload-incomplete");
-      stored.docs.forEach((item, offset) => {
-        const index = start + offset;
-        const data = item.data();
-        if (
-          item.id !== chunkDocumentId(index)
-          || data.index !== index
-          || data.ownerUid !== seniorUid
-          || data.prescriptionId !== recordRef.id
-          || data.uploadedByUid !== user.uid
-          || data.base64 !== chunks[index]
-        ) {
-          throw new Error("prescription-upload-incomplete");
-        }
-      });
-    }
+    await readImageChunks(prescriptionChunks(seniorUid, recordRef.id), chunks.length,
+      (data, index) => data.ownerUid === seniorUid && data.prescriptionId === recordRef.id
+        && data.uploadedByUid === user.uid && data.base64 === chunks[index], "prescription-upload-incomplete");
 
     return upload;
   } catch (error) {
@@ -228,7 +182,7 @@ export async function deleteUnlinkedPrescriptionImage(upload: PrescriptionUpload
     (_, index) => getDoc(doc(
       db,
       "elderlyProfiles", upload.ownerUid, "prescriptions", upload.id,
-      "imageChunks", chunkDocumentId(index),
+      "imageChunks", imageChunkId(index),
     )),
   ));
   const batch = writeBatch(db);
@@ -237,22 +191,6 @@ export async function deleteUnlinkedPrescriptionImage(upload: PrescriptionUpload
   await batch.commit();
 }
 
-function bytesToBase64(bytes: Uint8Array) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let output = "";
-  for (let index = 0; index < bytes.length; index += 3) {
-    const first = bytes[index];
-    const hasSecond = index + 1 < bytes.length;
-    const hasThird = index + 2 < bytes.length;
-    const second = hasSecond ? bytes[index + 1] : 0;
-    const third = hasThird ? bytes[index + 2] : 0;
-    output += alphabet[first >> 2];
-    output += alphabet[((first & 3) << 4) | (second >> 4)];
-    output += hasSecond ? alphabet[((second & 15) << 2) | (third >> 6)] : "=";
-    output += hasThird ? alphabet[third & 63] : "=";
-  }
-  return output;
-}
 
 export function watchPrescriptions(
   seniorUid: string,
@@ -320,43 +258,10 @@ export async function loadPrescriptionImage(
       throw new Error("invalid-prescription-image");
     }
 
-    const chunks: string[] = [];
-    for (let start = 0; start < record.imageChunkCount; start += CHUNK_BATCH_SIZE) {
-      const end = Math.min(start + CHUNK_BATCH_SIZE, record.imageChunkCount);
-      const snapshot = await getDocs(query(
-        prescriptionChunks(seniorUid, record.id),
-        where("index", ">=", start),
-        where("index", "<", end),
-        orderBy("index", "asc"),
-      ));
-      if (snapshot.size !== end - start) throw new Error("invalid-prescription-image");
-      snapshot.docs.forEach((item, offset) => {
-        const index = start + offset;
-        const data = item.data();
-        if (
-          item.id !== chunkDocumentId(index)
-          || data.index !== index
-          || data.ownerUid !== seniorUid
-          || data.prescriptionId !== record.id
-          || typeof data.base64 !== "string"
-          || data.base64.length < 1
-          || data.base64.length > MAX_IMAGE_CHUNK_CHARS
-          || data.base64.length % 4 !== 0
-          || (index < record.imageChunkCount - 1 && data.base64.length !== MAX_IMAGE_CHUNK_CHARS)
-        ) {
-          throw new Error("invalid-prescription-image");
-        }
-        chunks.push(data.base64);
-      });
-    }
-    const base64 = chunks.join("");
-    if (
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
-      || base64.length % 4 !== 0
-      || estimateBase64Bytes(base64) !== record.sizeBytes
-    ) {
-      throw new Error("invalid-prescription-image");
-    }
+    const chunks = await readImageChunks(prescriptionChunks(seniorUid, record.id), record.imageChunkCount,
+      data => data.ownerUid === seniorUid && data.prescriptionId === record.id, "invalid-prescription-image");
+    const base64 = joinImageBase64(chunks, record.sizeBytes);
+    if (!base64) throw new Error("invalid-prescription-image");
     return "data:image/jpeg;base64," + base64;
   }
 

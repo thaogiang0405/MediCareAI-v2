@@ -5,6 +5,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
 import { buildDoses, vietnamDate } from "./schedule";
 import { useClock, useScheduleData } from "./useScheduleData";
+import { MedicationPhoto } from "./MedicationPhoto";
 
 export default function ScheduleHomeCard() {
   const { user, profile } = useAuth();
@@ -69,6 +70,7 @@ export default function ScheduleHomeCard() {
                 <Text style={styles.nextDetails}>
                   {nextDose.medication.dosage} {nextDose.medication.dosageUnit}
                 </Text>
+                <MedicationPhoto compact ownerUid={nextDose.medication.ownerUid} medicationId={nextDose.medication.id} photo={nextDose.medication.photo}/>
               </View>
             ) : (
               <Text style={styles.copy}>

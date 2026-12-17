@@ -130,6 +130,7 @@ export function useCaregiverDashboardData(uid: string) {
         .filter(event => event.at <= now)
         .map(event => ({
           connection, doseId: event.dose.id, medicationName: event.dose.medication.name,
+          medicationId: event.dose.medication.id, photo: event.dose.medication.photo,
           scheduledTime: event.dose.time, escalatedAt: event.at,
         }));
     }).sort((a,b) => a.escalatedAt - b.escalatedAt)

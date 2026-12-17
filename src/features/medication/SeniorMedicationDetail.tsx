@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { Pill, Clock, CalendarCheck, Image as ImageIcon, History, ChevronDown, ChevronRight, Pencil, Pause, Play, Trash2, Activity } from "lucide-react-native";
 import { colors } from "@/theme";
 import { MEDICATION_FORMS } from "./validation";
+import { MedicationPhoto } from "./MedicationPhoto";
 import type { MedicationRecord, MedicationNotificationRecord, MedicationIntakeLogRecord } from "./medication";
 
 type Props = {
@@ -60,6 +61,7 @@ export default function SeniorMedicationDetail({item,busy,notifications,notifica
           <View style={[s.status,active?s.active:s.inactive]}><Text style={[s.statusText,{color:active?colors.primaryDark:colors.muted}]}>{active?"Đang dùng":"Đã ngừng"}</Text></View>
         </View>
       </View>
+      <MedicationPhoto transparent ownerUid={item.ownerUid} medicationId={item.id} photo={item.photo}/>
     </View>
     <View style={s.card}>
       <Text accessibilityRole="header" style={s.heading}>Liều dùng và lịch uống</Text>
