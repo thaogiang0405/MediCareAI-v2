@@ -24,6 +24,7 @@ export type PrescriptionImageInput = {
   source: "camera" | "library";
   width: number;
   height: number;
+  imageKind?: "prescription" | "medication";
 };
 
 export type PrescriptionUpload = {
@@ -34,6 +35,7 @@ export type PrescriptionUpload = {
   source: "camera" | "library";
   width: number;
   height: number;
+  imageKind: "prescription" | "medication";
 };
 
 export type PrescriptionRecord = {
@@ -50,6 +52,7 @@ export type PrescriptionRecord = {
   source: "camera" | "library";
   width: number;
   height: number;
+  imageKind: "prescription" | "medication";
   linkedMedicationIds: string[];
   linkedRequestIds: string[];
   createdAt: Timestamp | null;
@@ -145,6 +148,7 @@ export async function uploadPrescriptionImage(
     source: image.source,
     width: image.width,
     height: image.height,
+    imageKind: image.imageKind ?? "prescription",
   };
   const uploadedByRole = profile.role === "senior" ? "elderly" : "caregiver";
 
@@ -162,6 +166,7 @@ export async function uploadPrescriptionImage(
       source: image.source,
       width: image.width,
       height: image.height,
+      imageKind: image.imageKind ?? "prescription",
       linkedMedicationIds,
       linkedRequestIds,
       createdAt: serverTimestamp(),
@@ -283,6 +288,7 @@ export function watchPrescriptions(
           source: data.source === "camera" ? "camera" as const : "library" as const,
           width: typeof data.width === "number" ? data.width : 0,
           height: typeof data.height === "number" ? data.height : 0,
+          imageKind: data.imageKind === "medication" ? "medication" as const : "prescription" as const,
           linkedMedicationIds: Array.isArray(data.linkedMedicationIds)
             ? data.linkedMedicationIds.filter((value): value is string => typeof value === "string")
             : [],
