@@ -21,6 +21,7 @@ export type MedicationDraft = {
   startDate: string;
   endDate: string;
   notes: string;
+  imageId?: string | null;
 };
 
 export function isCalendarDate(value: string): boolean {
