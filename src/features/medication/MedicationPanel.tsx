@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ChevronRight, ChevronDown, MoreHorizontal, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -97,6 +98,7 @@ function MedicationContent({
   const savedTimes = useRef<string[]>([]);
   const router = useRouter();
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
+  const [seniorConnections, setSeniorConnections] = useState<ConnectionRecord[]>([]);
   const [seniorUid, setSeniorUid] = useState(family ? requestedSeniorUid : user.uid);
   const [medicationSnapshot, setMedicationSnapshot] = useState<{
     scope: string;
@@ -141,6 +143,12 @@ function MedicationContent({
       requestedSeniorUid ? () => { setConnections(null); setConnectionError("Chưa xác minh được kết nối. Kiểm tra mạng hoặc thử tải lại."); } : undefined,
     );
   }, [family, user.uid, retry, requestedSeniorUid]);
+
+  // Names from authorized connections are a fallback for older events outside the feed.
+  useEffect(() => {
+    if (family) return;
+    return watchConnections(user.uid, "senior", setSeniorConnections, () => setSeniorConnections([]), () => setSeniorConnections([]));
+  }, [family, user.uid, retry]);
 
   const selectedConnection = family && !connectionError
     ? requestedSeniorUid
@@ -246,7 +254,14 @@ function MedicationContent({
     [medications, tab],
   );
   const activeCount = (medications ?? []).filter(item => item.status === "active").length;
-  const pendingRequestCount = requests?.filter(item => item.status === "pending").length ?? null;
+  const pendingRequests = requests?.filter(item => item.status === "pending") ?? null;
+  const pendingRequestCount = pendingRequests?.length ?? null;
+  const inboxNotifications = filterProposalNotifications(notifications, pendingRequests);
+  const displayedRequests = pendingRequests;
+
+  function senderName(request: MedicationRequestRecord) {
+    return resolveProposalSender(request, user.uid, profile.fullName, notifications, family ? connections ?? [] : seniorConnections);
+  }
 
   function openCreate() {
     setFormError("");
@@ -474,18 +489,101 @@ function MedicationContent({
   const detailItem = detailOpen ? medications?.find(item => item.id === detailId && item.status !== "deleted") : undefined;
   const detailPrescription = detailItem ? prescriptions?.find(record => record.linkedMedicationIds.includes(detailItem.id)) : undefined;
 
+  const notificationPanel = (
+    <View style={[styles.requestPanel, family && styles.caregiverSection]}>
+      {family ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "notifications" }}
+          style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "notifications" ? null : "notifications")}>
+          <View style={styles.flex}>
+            <Text style={styles.accessibleSectionHeading}>Thông báo thuốc</Text>
+            <Text style={styles.accessibleSupportingText}>Xem kết quả và cập nhật về thuốc.</Text>
+          </View>
+          <ChevronDown size={21} color={colors.primaryDark}/>
+        </Pressable>
+      ) : <Text style={styles.accessibleSectionHeading}>Thông báo thuốc</Text>}
+      {(!family || expandedSection === "notifications") && (
+        <>
+          <Text style={styles.accessibleSupportingText}>Đánh dấu đã đọc, sau đó vuốt sang trái để xóa.</Text>
+          {notificationError ? <Text style={styles.error}>{notificationError}</Text> : inboxNotifications === null
+            ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
+            : <MedicationNotificationList key={user.uid + ":" + selectedSeniorUid + ":" + profile.role}
+                storageKey={family ? "medicare:caregiver-notification-preferences:v1:" + user.uid + ":" + selectedSeniorUid : notificationPreferenceKey(user.uid)}
+                notifications={inboxNotifications} requests={requestError ? null : requests}/>}
+        </>
+      )}
+    </View>
+  );
+  const requestPanel = (
+    <View style={[styles.requestPanel, family && styles.caregiverSection]}>
+            {family ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "requests" }}
+                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "requests" ? null : "requests")}>
+                <View style={styles.flex}>
+                  <Text style={styles.accessibleSectionHeading}>Đề xuất chờ duyệt</Text>
+                  <Text style={styles.accessibleSupportingText}>{pendingRequestCount === null ? "Đang tải..." : pendingRequestCount + " đề xuất chờ người cao tuổi quyết định"}</Text>
+                </View>
+                <ChevronDown size={21} color={colors.primaryDark}/>
+              </Pressable>
+            ) : <Text style={styles.accessibleSectionHeading}>Đề xuất cần duyệt</Text>}
+            {requestError ? <Text style={styles.error}>{requestError}</Text> : displayedRequests === null
+              ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải đề xuất...</Text></View>
+              : displayedRequests.length === 0
+                ? <Text style={styles.muted}>Không có đề xuất chờ duyệt.</Text>
+                : family && expandedSection !== "requests"
+                  ? <View style={styles.sectionSummary}>
+                      <Text style={styles.accessibleBody}>{requestTypeLabel(displayedRequests[0].requestType)}: {displayedRequests[0].medicationName}</Text>
+                      <Text style={styles.accessibleMeta}>Người gửi: {senderName(displayedRequests[0])}</Text>
+                      <Text style={styles.accessibleMeta}>{formatMedicationTimestamp(displayedRequests[0].createdAt?.toDate())} · {requestStatusLabel(displayedRequests[0].status)}</Text>
+                    </View>
+                  : displayedRequests.map(request => {
+                  const currentMedication = request.medicationId
+                    ? medications?.find(item => item.id === request.medicationId)
+                    : undefined;
+                  const proposal = request.proposedData;
+                  return (
+                    <View key={request.id} style={styles.accessibleRequestCard}>
+                      <Text style={styles.accessibleCardTitle}>{requestTypeLabel(request.requestType)}: {request.medicationName}</Text>
+                      <Text style={styles.accessibleMeta}>Người gửi: {senderName(request)} · {requestStatusLabel(request.status)}</Text>
+                      {!!currentMedication && <Text style={styles.accessibleBody}>
+                        Thông tin hiện tại: {currentMedication.name} · {currentMedication.dosage} {currentMedication.dosageUnit} · {currentMedication.frequency} lần/ngày
+                      </Text>}
+                      {!!proposal && (
+                        <View style={styles.accessibleRequestDetails}>
+                          <Text style={styles.accessibleSubheading}>Thông tin đề xuất</Text>
+                          <Text style={styles.accessibleBody}>Tên thuốc: {proposal.name}{proposal.strengthText ? " · " + proposal.strengthText : ""}</Text>
+                          <Text style={styles.accessibleBody}>Liều dùng: {proposal.dosage} {proposal.dosageUnit} · Dạng: {MEDICATION_FORMS.find(form => form.value === proposal.dosageForm)?.label ?? "Khác"}</Text>
+                          <Text style={styles.accessibleBody}>Số lần: {proposal.frequency} lần/ngày · Giờ: {proposal.intakeTimes.join(" · ")}</Text>
+                          {!!proposal.directionsText && <Text style={styles.accessibleBody}>Hướng dẫn: {proposal.directionsText}</Text>}
+                          <Text style={styles.accessibleBody}>Thời gian: {proposal.startDate || "Chưa đặt ngày bắt đầu"} – {proposal.endDate || "Không đặt ngày kết thúc"}</Text>
+                          {!!proposal.notes && <Text style={styles.accessibleBody}>Ghi chú: {proposal.notes}</Text>}
+                        </View>
+                      )}
+                      {!!request.reason && <Text style={styles.accessibleBody}>Lý do: {request.reason}</Text>}
+                      {!!request.reviewNote && <Text style={styles.accessibleBody}>Phản hồi: {request.reviewNote}</Text>}
+                      {!family && request.status === "pending" && (
+                        <View style={styles.actions}>
+                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.primaryButton, styles.accessibleReviewButton]} onPress={() => confirmReview(request, "approved")}><Text style={[styles.primaryText, styles.accessiblePrimaryActionText]}>Duyệt và áp dụng</Text></Pressable>
+                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.deleteButton, styles.accessibleRejectButton]} onPress={() => confirmReview(request, "rejected")}><Text style={[styles.deleteText, styles.accessibleRejectText]}>Từ chối</Text></Pressable>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+          </View>
+  );
+
   return (
     <View style={[styles.panel, (seniorPage || family) && styles.standalonePanel]}>
       {!detailOpen && !family && <View style={[styles.heading, seniorPage && styles.overview]}>
         <View style={styles.flex}>
-          <Text style={styles.title}>
+          <Text style={[styles.title, compact && view === "updates" && styles.updatesTitle]}>
             {family
               ? "Quản lý thuốc người thân"
               : compact && view === "updates"
                 ? "Thông tin từ người thân"
                 : seniorPage ? "Thuốc đang sử dụng" : "Thuốc của tôi"}
           </Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.subtitle, compact && view === "updates" && styles.updatesSubtitle]}>
             {family
               ? "Bạn có thể xem thuốc, ghi nhận đã uống và gửi đề xuất. Chỉ người cao tuổi quyết định thay đổi danh sách thuốc."
               : compact && view === "updates"
@@ -495,12 +593,13 @@ function MedicationContent({
                   : "Bạn quyết định và quản lý danh sách thuốc của mình. Người chăm sóc chỉ có thể gửi đề xuất."}
           </Text>
         </View>
-        <View style={styles.count}>
-          <Text style={styles.countText}>
+        <View style={[styles.count, compact && view === "updates" && styles.pendingCount]}>
+          <Text style={[styles.countText, compact && view === "updates" && styles.updatesCountText]}>
             {compact && view === "updates"
               ? pendingRequestCount === null ? "—" : pendingRequestCount
               : isReady ? activeCount : "—"}
           </Text>
+          {compact && view === "updates" && <Text style={styles.updatesCountLabel}>Chờ duyệt</Text>}
         </View>
       </View>}
 
@@ -575,91 +674,7 @@ function MedicationContent({
           )}
           {(!compact || view === "updates") && (
             <>
-          <View style={[styles.requestPanel, family && styles.caregiverSection]}>
-            {family ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "notifications" }}
-                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "notifications" ? null : "notifications")}>
-                <View style={styles.flex}>
-                  <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-                  <Text style={styles.muted}>{notifications === null ? "Đang tải..." : notifications.length + " thông báo gần nhất"}</Text>
-                </View>
-                <ChevronDown size={21} color={colors.primaryDark}/>
-              </Pressable>
-            ) : <>
-              <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-              <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
-            </>}
-            {notificationError ? <Text style={styles.error}>{notificationError}</Text> : notifications === null
-              ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
-              : notifications.length === 0
-                ? <Text style={styles.muted}>Chưa có thông báo về thuốc.</Text>
-                : family && expandedSection !== "notifications"
-                  ? <View style={styles.sectionSummary}>
-                      <Text style={styles.detail}>{notificationMessage(notifications[0])}</Text>
-                      <Text style={styles.muted}>{formatMedicationTimestamp(notifications[0].createdAt?.toDate())} · {notifications[0].actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
-                    </View>
-                  : notifications.slice(0, 10).map(item => (
-                    <View key={item.id} style={styles.notificationCard}>
-                      <Text style={styles.detail}>{notificationMessage(item)}</Text>
-                      <Text style={styles.muted}>{formatMedicationTimestamp(item.createdAt?.toDate())} · {item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
-                    </View>
-                  ))}
-          </View>
-          <View style={[styles.requestPanel, family && styles.caregiverSection]}>
-            {family ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "requests" }}
-                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "requests" ? null : "requests")}>
-                <View style={styles.flex}>
-                  <Text style={styles.requestHeading}>Đề xuất của bạn</Text>
-                  <Text style={styles.muted}>{requests === null ? "Đang tải..." : requests.length + " đề xuất · " + (pendingRequestCount ?? 0) + " chờ duyệt"}</Text>
-                </View>
-                <ChevronDown size={21} color={colors.primaryDark}/>
-              </Pressable>
-            ) : <Text style={styles.requestHeading}>Đề xuất từ người chăm sóc</Text>}
-            {requestError ? <Text style={styles.error}>{requestError}</Text> : requests === null
-              ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải đề xuất...</Text></View>
-              : requests.length === 0
-                ? <Text style={styles.muted}>{family ? "Bạn chưa gửi đề xuất nào." : "Chưa có đề xuất cần xem xét."}</Text>
-                : family && expandedSection !== "requests"
-                  ? <View style={styles.sectionSummary}>
-                      <Text style={styles.detail}>{requestTypeLabel(requests[0].requestType)}: {requests[0].medicationName}</Text>
-                      <Text style={styles.muted}>{formatMedicationTimestamp(requests[0].createdAt?.toDate())} · {requestStatusLabel(requests[0].status)}</Text>
-                    </View>
-                  : requests.slice(0, 8).map(request => {
-                  const currentMedication = request.medicationId
-                    ? medications?.find(item => item.id === request.medicationId)
-                    : undefined;
-                  const proposal = request.proposedData;
-                  return (
-                    <View key={request.id} style={styles.requestCard}>
-                      <Text style={styles.medicationName}>{requestTypeLabel(request.requestType)}: {request.medicationName}</Text>
-                      <Text style={styles.muted}>Người gửi: {request.requestedByUid.slice(0, 8)} · {requestStatusLabel(request.status)}</Text>
-                      {!!currentMedication && <Text style={styles.detail}>
-                        Thông tin hiện tại: {currentMedication.name} · {currentMedication.dosage} {currentMedication.dosageUnit} · {currentMedication.frequency} lần/ngày
-                      </Text>}
-                      {!!proposal && (
-                        <View style={styles.requestDetails}>
-                          <Text style={styles.requestHeading}>Thông tin đề xuất</Text>
-                          <Text style={styles.detail}>Tên thuốc: {proposal.name}{proposal.strengthText ? " · " + proposal.strengthText : ""}</Text>
-                          <Text style={styles.detail}>Liều dùng: {proposal.dosage} {proposal.dosageUnit} · Dạng: {MEDICATION_FORMS.find(form => form.value === proposal.dosageForm)?.label ?? "Khác"}</Text>
-                          <Text style={styles.detail}>Số lần: {proposal.frequency} lần/ngày · Giờ: {proposal.intakeTimes.join(" · ")}</Text>
-                          {!!proposal.directionsText && <Text style={styles.detail}>Hướng dẫn: {proposal.directionsText}</Text>}
-                          <Text style={styles.detail}>Thời gian: {proposal.startDate || "Chưa đặt ngày bắt đầu"} – {proposal.endDate || "Không đặt ngày kết thúc"}</Text>
-                          {!!proposal.notes && <Text style={styles.detail}>Ghi chú: {proposal.notes}</Text>}
-                        </View>
-                      )}
-                      {!!request.reason && <Text style={styles.detail}>Lý do: {request.reason}</Text>}
-                      {!!request.reviewNote && <Text style={styles.detail}>Phản hồi: {request.reviewNote}</Text>}
-                      {!family && request.status === "pending" && (
-                        <View style={styles.actions}>
-                          <Pressable disabled={busy} style={styles.primaryButton} onPress={() => confirmReview(request, "approved")}><Text style={styles.primaryText}>Duyệt và áp dụng</Text></Pressable>
-                          <Pressable disabled={busy} style={styles.deleteButton} onPress={() => confirmReview(request, "rejected")}><Text style={styles.deleteText}>Từ chối</Text></Pressable>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-          </View>
+          {requestPanel}{notificationPanel}
             </>
           )}
           {(!compact || view === "medications") && (
@@ -978,6 +993,179 @@ function formatMedicationTimestamp(value?: Date) {
   return time + " - " + date;
 }
 
+type NotificationPreference = "read" | "hidden";
+type NotificationPreferences = Record<string, NotificationPreference>;
+const notificationPreferenceQueue = new Map<string, Promise<void>>();
+
+function notificationPreferenceKey(uid: string) {
+  return "medicare:senior-notification-preferences:v1:" + uid;
+}
+
+async function readNotificationPreferences(key: string): Promise<NotificationPreferences> {
+  const raw = await AsyncStorage.getItem(key);
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("invalid-notification-preferences");
+  }
+  return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, NotificationPreference] =>
+    entry[1] === "read" || entry[1] === "hidden"));
+}
+
+async function loadNotificationPreferences(key: string) {
+  await notificationPreferenceQueue.get(key);
+  return readNotificationPreferences(key);
+}
+
+async function saveNotificationPreference(key: string, id: string, preference: NotificationPreference) {
+  const operation = (notificationPreferenceQueue.get(key) ?? Promise.resolve()).then(async () => {
+    const current = await readNotificationPreferences(key);
+    const next: NotificationPreferences = { ...current, [id]: preference };
+    await AsyncStorage.setItem(key, JSON.stringify(next));
+    return next;
+  });
+  const tail = operation.then(() => {}, () => {});
+  notificationPreferenceQueue.set(key, tail);
+  try {
+    return await operation;
+  } finally {
+    if (notificationPreferenceQueue.get(key) === tail) notificationPreferenceQueue.delete(key);
+  }
+}
+
+function resolveProposalSender(
+  request: MedicationRequestRecord,
+  viewerUid: string,
+  viewerName: string,
+  notifications: MedicationNotificationRecord[] | null,
+  connections: ConnectionRecord[],
+) {
+  if (request.requestedByUid === viewerUid && viewerName.trim()) return viewerName.trim();
+  const submitted = notifications?.find(event => event.eventType === "proposal_submitted"
+    && event.requestId === request.id && event.actorUid === request.requestedByUid);
+  const name = submitted?.actorName?.trim();
+  if (name && name !== "Người dùng") return name;
+  const connectionName = connections.find(connection => connection.familyUid === request.requestedByUid)?.familyDisplayName?.trim();
+  return connectionName || "Người chăm sóc";
+}
+
+function filterProposalNotifications(
+  notifications: MedicationNotificationRecord[] | null,
+  pendingRequests: MedicationRequestRecord[] | null,
+) {
+  if (notifications === null) return null;
+  const pendingIds = new Set((pendingRequests ?? []).map(request => request.id));
+  const reviewedIds = new Set(notifications.filter(event => event.eventType === "proposal_reviewed").map(event => event.requestId));
+  return notifications.filter(item => item.eventType !== "proposal_submitted" || !item.requestId
+    || (!pendingIds.has(item.requestId) && !reviewedIds.has(item.requestId)));
+}
+
+function canDismissNotification(item: MedicationNotificationRecord, requests: MedicationRequestRecord[] | null) {
+  if (item.eventType !== "proposal_submitted") return true;
+  if (!item.requestId || !requests) return false;
+  const request = requests.find(value => value.id === item.requestId);
+  return request?.status === "approved" || request?.status === "rejected";
+}
+
+function MedicationNotificationList({ storageKey, notifications, requests }: {
+  storageKey: string;
+  notifications: MedicationNotificationRecord[];
+  requests: MedicationRequestRecord[] | null;
+}) {
+  const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [storageError, setStorageError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const writeLock = useRef(false);
+  const active = useRef(false);
+
+  useEffect(() => {
+    active.current = true;
+    let canceled = false;
+    void loadNotificationPreferences(storageKey).then(next => {
+      if (!canceled) { setPreferences(next); setStorageError(false); }
+    }).catch(() => {
+      if (!canceled) setStorageError(true);
+    });
+    return () => { canceled = true; active.current = false; };
+  }, [storageKey, retry]);
+
+  async function savePreference(id: string, preference: NotificationPreference) {
+    if (!active.current || writeLock.current || !preferences || storageError) return;
+    writeLock.current = true;
+    setSaving(true);
+    try {
+      const next = await saveNotificationPreference(storageKey, id, preference);
+      if (active.current) setPreferences(next);
+    } catch {
+      if (active.current) Alert.alert("Chưa lưu được", "Vui lòng thử lại.");
+    } finally {
+      writeLock.current = false;
+      if (active.current) setSaving(false);
+    }
+  }
+
+  function confirmDismiss(item: MedicationNotificationRecord) {
+    if (saving || writeLock.current || preferences?.[item.id] !== "read" || !canDismissNotification(item, requests)) return;
+    Alert.alert("Xóa thông báo?", "Thông báo sẽ được ẩn trên thiết bị này. Đề xuất và lịch sử thuốc vẫn được giữ.", [
+      { text: "Hủy", style: "cancel" },
+      { text: "Xóa", style: "destructive", onPress: () => void savePreference(item.id, "hidden") },
+    ]);
+  }
+
+  const visible = notifications.filter(item => preferences?.[item.id] !== "hidden" || !canDismissNotification(item, requests));
+  const disabled = !preferences || storageError || saving;
+
+  return <>
+    {storageError && <View style={styles.field}>
+      <Text style={styles.error}>Chưa tải được trạng thái thông báo trên thiết bị.</Text>
+      <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setRetry(value => value + 1)}>
+        <Text style={styles.secondaryText}>Thử lại</Text>
+      </Pressable>
+    </View>}
+    {!preferences && !storageError && <ActivityIndicator accessibilityLabel="Đang tải trạng thái thông báo" color={colors.primary}/>}
+    {visible.length === 0 ? <Text style={styles.muted}>Không còn thông báo.</Text> : visible.slice(0, 10).map(item => {
+      const read = preferences?.[item.id] === "read" || preferences?.[item.id] === "hidden";
+      const removable = canDismissNotification(item, requests);
+      return <MedicationNotificationCard key={item.id} item={item} read={read} removable={removable} disabled={disabled}
+        onRead={() => void savePreference(item.id, "read")} onDismiss={() => confirmDismiss(item)}/>;
+    })}
+  </>;
+}
+
+function MedicationNotificationCard({ item, read, removable, disabled, onRead, onDismiss }: {
+  item: MedicationNotificationRecord;
+  read: boolean;
+  removable: boolean;
+  disabled: boolean;
+  onRead: () => void;
+  onDismiss: () => void;
+}) {
+  const canSwipe = read && removable && !disabled;
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, gesture) =>
+      canSwipe && gesture.dx < -18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.6,
+    onPanResponderRelease: (_, gesture) => {
+      if (canSwipe && gesture.dx < -56 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.6) onDismiss();
+    },
+    onPanResponderTerminationRequest: () => true,
+  }), [canSwipe, onDismiss]);
+
+  return <View {...swipe.panHandlers} style={[styles.notificationCard, styles.accessibleNotificationCard, !read && styles.unreadNotificationCard]}>
+    <Text style={styles.accessibleBody}>{notificationMessage(item)}</Text>
+    <Text style={styles.accessibleMeta}>{formatMedicationTimestamp(item.createdAt?.toDate())} · {item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
+    <View style={styles.notificationActionRow}>
+      <Text style={[styles.accessibleStatus, !read && styles.unreadNotificationText]}>{read ? "Đã đọc" : "Chưa đọc"}</Text>
+      {!read ? <Pressable accessibilityRole="button" accessibilityLabel="Đánh dấu thông báo đã đọc" disabled={disabled}
+        onPress={onRead} style={[styles.notificationAction, styles.accessibleNotificationAction]}>
+        <Text style={styles.accessibleActionText}>Đã đọc</Text>
+      </Pressable> : removable ? <Pressable accessibilityRole="button" accessibilityLabel="Xóa thông báo đã đọc" disabled={disabled}
+        onPress={onDismiss} style={[styles.notificationAction, styles.accessibleNotificationAction]}>
+        <Text style={[styles.notificationDeleteText, styles.accessibleRejectText]}>Xóa</Text>
+      </Pressable> : <Text style={styles.accessibleMeta}>Đề xuất cần xử lý</Text>}
+    </View>
+  </View>;
+}
+
 function requestAction(type: MedicationRequestType | null) {
   switch (type) {
     case "create": return "thêm";
@@ -993,7 +1181,7 @@ function notificationMessage(item: MedicationNotificationRecord) {
     case "proposal_submitted":
       return item.actorName + " đã đề xuất " + requestAction(item.requestType) + " thuốc " + item.medicationName + ".";
     case "proposal_reviewed":
-      return "Người cao tuổi đã " + (item.decision === "approved" ? "duyệt" : "từ chối")
+      return (item.actorName?.trim() || "Người cao tuổi") + " đã " + (item.decision === "approved" ? "duyệt" : "từ chối")
         + " đề xuất " + requestAction(item.requestType) + " thuốc " + item.medicationName + ".";
     case "medication_stopped":
       return item.actorName + " đã ngừng sử dụng thuốc " + item.medicationName + ".";
@@ -1090,12 +1278,33 @@ const styles = StyleSheet.create({
   formSection:{color:colors.primaryDark,fontSize:17,fontWeight:"800",marginTop:8},
   seniorInput:{minHeight:54,fontSize:16},focusedInput:{borderColor:colors.primary,borderWidth:2},invalidInput:{borderColor:"#B42318"},
   panel: { gap: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 20, padding: 15 },
+  updatesTitle: { fontSize: 24, lineHeight: 31 },
+  updatesSubtitle: { fontSize: 17, lineHeight: 25 },
+  updatesCountText: { fontSize: 22 },
+  updatesCountLabel: { color: colors.primaryDark, fontSize: 15, lineHeight: 21, fontWeight: "700", textAlign: "center" },
+  accessibleSectionHeading: { color: colors.text, fontSize: 22, lineHeight: 29, fontWeight: "800" },
+  accessibleSupportingText: { color: colors.muted, fontSize: 17, lineHeight: 25 },
+  accessibleCardTitle: { color: colors.text, fontSize: 20, lineHeight: 28, fontWeight: "800" },
+  accessibleSubheading: { color: colors.text, fontSize: 20, lineHeight: 28, fontWeight: "800" },
+  accessibleBody: { color: colors.text, fontSize: 18, lineHeight: 27 },
+  accessibleMeta: { color: colors.muted, fontSize: 17, lineHeight: 25 },
+  accessibleStatus: { color: colors.muted, fontSize: 17, lineHeight: 24, fontWeight: "700" },
+  accessibleRequestCard: { gap: 10, padding: 14, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  accessibleRequestDetails: { gap: 7, padding: 12, borderRadius: 12, backgroundColor: colors.background },
+  accessibleNotificationCard: { gap: 9, padding: 14 },
+  accessibleNotificationAction: { minHeight: 56, minWidth: 76, paddingHorizontal: 16, paddingVertical: 10 },
+  accessibleActionText: { color: colors.primaryDark, fontSize: 18, lineHeight: 24, fontWeight: "800" },
+  accessiblePrimaryActionText: { color: colors.white, fontSize: 18, lineHeight: 24, fontWeight: "800" },
+  accessibleRejectText: { color: "#B42318", fontSize: 18, lineHeight: 24, fontWeight: "800" },
+  accessibleReviewButton: { minHeight: 58, paddingHorizontal: 17, flexGrow: 1 },
+  accessibleRejectButton: { minHeight: 58, paddingHorizontal: 17, justifyContent: "center" },
   heading: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1 },
   title: { color: colors.text, fontSize: 19, fontWeight: "800" },
   subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 },
   count: { minWidth: 38, height: 38, borderRadius: 13, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   countText: { color: colors.primaryDark, fontWeight: "800", fontSize: 16 },
+  pendingCount: { height: "auto", minHeight: 48, paddingVertical: 6, flexShrink: 0, gap: 2 },
   selectorGroup: { gap: 7 },
   profileCard: { gap: 12, padding: 15, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   profileHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -1107,7 +1316,7 @@ const styles = StyleSheet.create({
   quickActions: { flexDirection: "row", gap: 10 },
   quickAction: { flex: 1, minWidth: 0, minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   quickActionText: { flexShrink: 1, color: colors.primaryDark, fontSize: 14, lineHeight: 19, fontWeight: "800" },
-  sectionToggle: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
+  sectionToggle: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10 },
   sectionSummary: { gap: 4, paddingTop: 9, borderTopWidth: 1, borderTopColor: colors.border },
   caregiverSection: { backgroundColor: colors.surface, padding: 14, gap: 10 },
   caregiverCard: { padding: 16, gap: 10, backgroundColor: colors.surface },
@@ -1126,11 +1335,16 @@ const styles = StyleSheet.create({
   menuActionText: { color: colors.primaryDark, fontSize: 15, fontWeight: "700" },
   menuDelete: { backgroundColor: "#FFF0F0", borderColor: "#F3C9C7" },
   menuDeleteText: { color: "#A52822", fontSize: 15, fontWeight: "800" },
-  requestPanel: { gap: 9, padding: 12, borderRadius: 14, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
+  requestPanel: { gap: 12, padding: 14, borderRadius: 14, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
   requestHeading: { color: colors.text, fontSize: 16, fontWeight: "800" },
   requestCard: { gap: 6, padding: 10, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   requestDetails: { gap: 4, padding: 9, borderRadius: 10, backgroundColor: colors.background },
   notificationCard: { gap: 5, padding: 10, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  unreadNotificationCard: { borderColor: colors.primary, borderLeftWidth: 3 },
+  unreadNotificationText: { color: colors.primaryDark, fontWeight: "800" },
+  notificationActionRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  notificationAction: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.soft, justifyContent: "center", alignItems: "center" },
+  notificationDeleteText: { color: "#B42318", fontSize: 15, fontWeight: "800" },
   historyRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.border },
   historyActor: { color: colors.primaryDark, fontSize: 11, fontWeight: "700" },
   fieldLabel: { color: colors.text, fontSize: 14, fontWeight: "700", marginBottom: 5 },
@@ -1163,7 +1377,7 @@ const styles = StyleSheet.create({
   statusActive: { backgroundColor: colors.soft, color: colors.primaryDark },
   statusInactive: { backgroundColor: "#F2F4F7", color: colors.muted },
   detail: { color: colors.text, fontSize: 13, lineHeight: 19 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 5 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 8 },
   secondaryButton: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9 },
   secondaryText: { color: colors.primaryDark, fontSize: 12, fontWeight: "700" },
   deleteButton: { backgroundColor: "#FFF1F0", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9 },
