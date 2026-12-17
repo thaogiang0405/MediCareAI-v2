@@ -2,42 +2,58 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { Camera, Image as ImageIcon, Trash2 } from "lucide-react-native";
+import { Camera, Image as ImageIcon, Pill, Trash2 } from "lucide-react-native";
 import { colors } from "@/theme";
-import { loadMedicationPhoto, type MedicationPhotoChange } from "./medicationPhotoStorage";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { loadMedicationPhoto, medicationPhotoKey, MAX_MEDICATION_IMAGE_BYTES,
+  type MedicationPhotoChange, type MedicationPhotoReference } from "./medicationPhotoStorage";
 
-type StoredPhoto = { ownerUid: string; medicationId: string; path: string };
+type StoredPhoto = { ownerUid: string; medicationId: string; photo: MedicationPhotoReference | null | undefined };
 
-export function MedicationPhoto({ ownerUid, medicationId, path }: StoredPhoto) {
+export function MedicationPhoto({ ownerUid, medicationId, photo, compact = false, transparent = false }: StoredPhoto & {
+  compact?: boolean;
+  transparent?: boolean;
+}) {
+  const viewerUid = useAuth().user?.uid;
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; attempt: number; uri?: string }>();
-  const key = JSON.stringify([ownerUid, medicationId, path]);
+  const key = JSON.stringify([viewerUid, ownerUid, medicationId, medicationPhotoKey(photo)]);
   const current = result?.key === key && result.attempt === attempt ? result : undefined;
+  const canLoad = !!viewerUid && !!photo && photo.kind !== "catalog";
+  const kind = photo?.kind;
+  const id = photo?.id;
+  const count = photo?.kind === "firestore" ? photo.count : 0;
   useEffect(() => {
+    if (!viewerUid || !id || !kind || kind === "catalog") return;
     let active = true;
-    void loadMedicationPhoto(ownerUid, medicationId, path).then(
+    const reference = kind === "firestore" ? { kind, id, count } as const : { kind, id } as const;
+    void loadMedicationPhoto(viewerUid, ownerUid, medicationId, reference).then(
       uri => { if (active) setResult({ key, attempt, uri }); },
       () => { if (active) setResult({ key, attempt }); },
     );
     return () => { active = false; };
-  }, [ownerUid, medicationId, path, key, attempt]);
+  }, [viewerUid, ownerUid, medicationId, kind, id, count, key, attempt]);
 
-  if (!current) return <View style={styles.loading}>
-    <ActivityIndicator color={colors.primaryDark} />
-    <Text style={styles.body}>Đang tải ảnh thuốc…</Text>
-  </View>;
-  if (!current.uri) return <View style={styles.group}>
-    <Text accessibilityRole="alert" style={styles.body}>Chưa tải được ảnh thuốc.</Text>
-    <PhotoAction label="Tải lại ảnh" icon={ImageIcon} onPress={() => setAttempt(attempt + 1)} />
-  </View>;
+  if (!current?.uri) {
+    const loading = canLoad && !current;
+    return <View style={styles.group}>
+      <View style={[styles.placeholder, compact ? styles.thumbnail : styles.largePlaceholder]}
+        accessible accessibilityLabel={loading ? "Đang tải ảnh thuốc" : "Chưa có ảnh thuốc"}>
+        {loading ? <ActivityIndicator color={colors.primaryDark} /> : <Pill size={compact ? 23 : 36} color={colors.primaryDark} />}
+      </View>
+      {!compact && canLoad && current && <PhotoAction label="Tải lại ảnh" icon={ImageIcon} onPress={() => setAttempt(attempt + 1)} />}
+    </View>;
+  }
   return <Image key={key} source={{ uri: current.uri }} resizeMode="contain" accessible accessibilityLabel="Hình ảnh thuốc"
-    style={styles.image} onError={() => setResult(value => value === current ? { key, attempt } : value)} />;
+    style={[compact ? styles.thumbnail : styles.image, transparent && styles.transparent]}
+    onError={() => setResult(value => value === current ? { key, attempt } : value)} />;
 }
 
-export function MedicationPhotoField({ stored, change, disabled, onChange, onPicking }: {
+export function MedicationPhotoField({ stored, change, disabled, transparent = false, onChange, onPicking }: {
   stored?: StoredPhoto;
   change?: MedicationPhotoChange;
   disabled: boolean;
+  transparent?: boolean;
   onChange: (change: MedicationPhotoChange | undefined) => void;
   onPicking: (picking: boolean) => void;
 }) {
@@ -60,13 +76,17 @@ export function MedicationPhotoField({ stored, change, disabled, onChange, onPic
       const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], allowsEditing: false };
       const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       if (result.canceled) return;
-      const context = ImageManipulator.manipulate(result.assets[0].uri, { maxWidth: 1280, maxHeight: 1280 });
+      const context = ImageManipulator.manipulate(result.assets[0].uri, { maxWidth: 1024, maxHeight: 1024 });
       try {
         const image = await context.renderAsync();
         try {
-          const photo = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.82, base64: true });
+          const photo = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.76, base64: true });
           if (!photo.base64) throw new Error("missing-photo");
-          onChange({ kind: "replace", uri: photo.uri, base64: photo.base64 });
+          if (photo.base64.length > Math.ceil(MAX_MEDICATION_IMAGE_BYTES / 3) * 4) {
+            setError("Ảnh quá lớn. Hãy chọn ảnh khác hoặc chụp lại.");
+            return;
+          }
+          onChange({ kind: "replace", uri: photo.uri, base64: photo.base64, source: camera ? "camera" : "library" });
         } finally {
           image.release();
         }
@@ -86,8 +106,8 @@ export function MedicationPhotoField({ stored, change, disabled, onChange, onPic
     <Text accessibilityRole="header" style={styles.heading}>Hình ảnh thuốc</Text>
     <Text style={styles.body}>Không bắt buộc. Chụp vỏ hộp, vỉ thuốc hoặc viên thuốc để dễ nhận biết.</Text>
     {change?.kind === "replace" && <Image source={{ uri: change.uri }} resizeMode="contain" accessible
-      accessibilityLabel="Ảnh thuốc đã chọn" style={styles.image} />}
-    {!change && stored && <MedicationPhoto {...stored} />}
+      accessibilityLabel="Ảnh thuốc đã chọn" style={[styles.image, transparent && styles.transparent]} />}
+    {!change && stored && <MedicationPhoto {...stored} transparent={transparent} />}
     {picking && <Text accessibilityLiveRegion="polite" style={styles.body}>Đang chuẩn bị ảnh…</Text>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     <PhotoAction label={hasPhoto ? "Chụp lại" : "Chụp ảnh thuốc"} icon={Camera} disabled={disabled || picking} onPress={() => void pick(true)} />
@@ -118,7 +138,10 @@ const styles = StyleSheet.create({
   body: { color: colors.text, fontSize: 16, lineHeight: 23 },
   error: { color: "#A52822", fontSize: 16 },
   image: { width: "100%", height: 260, borderRadius: 12, backgroundColor: colors.soft },
-  loading: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  thumbnail: { width: 54, height: 54, borderRadius: 12, backgroundColor: colors.soft },
+  transparent: { backgroundColor: "transparent" },
+  placeholder: { justifyContent: "center", alignItems: "center" },
+  largePlaceholder: { height: 100, borderRadius: 12, backgroundColor: colors.soft },
   group: { gap: 8 },
   action: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, padding: 12, borderRadius: 12, backgroundColor: colors.soft },
   actionText: { flex: 1, color: colors.primaryDark, fontSize: 17, fontWeight: "700" },

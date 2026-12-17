@@ -72,7 +72,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
     }
     let active = true;
     const valid = () => active && services?.auth.currentUser?.uid === uid;
-    void reconcileMedicationReminders(uid, null, false, valid).catch(() => {});
+    void reconcileMedicationReminders(uid, null, undefined, valid).catch(() => {});
     void AsyncStorage.multiGet([prefKey(uid), syncKey(uid), snoozeKey(uid), detailKey(uid)]).then(values => {
       if (!valid()) return;
       setPref({ uid, enabled: values[0]?.[1] === "true", showDetails: values[3]?.[1] === "true" });
@@ -129,6 +129,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!medications || !logs) {
+        if (!showDetails) await reconcileMedicationReminders(uid, null, false, valid);
         giveFeedback("Chưa đồng bộ lịch mới; nhắc nhở đã lập trước đó có thể chưa được cập nhật.");
         return;
       }

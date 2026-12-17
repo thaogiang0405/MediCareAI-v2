@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {ActivityIndicator,Alert,Pressable,ScrollView,StyleSheet,Switch,Text,View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
-import {AlertCircle,Bell,CalendarDays,CheckCircle2,Info,LockKeyhole,Pill,ShieldCheck} from "lucide-react-native";
+import {AlertCircle,Bell,CalendarDays,CheckCircle2,Info,LockKeyhole,ShieldCheck} from "lucide-react-native";
 import {useFocusEffect,useLocalSearchParams,useRouter} from "expo-router";
 import * as Speech from "expo-speech";
 import type {User} from "firebase/auth";
@@ -16,6 +16,7 @@ import {confirmScheduledDose,type MedicationIntakeLogRecord} from "@/features/me
 import {buildDoses,doseStatus,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
 import {useClock,useScheduleData} from "@/features/medication/useScheduleData";
 import {useReminderSettings} from "@/features/medication/ReminderProvider";
+import {MedicationPhoto} from "@/features/medication/MedicationPhoto";
 const dateLabel=(date:string)=>date.split("-").reverse().join("/");
 function recorder(log:MedicationIntakeLogRecord,profile:Profile,uid:string,name:string){
   const actor=log.recordedByUid===profile.uid?"Bạn":log.recordedByUid===uid?name:log.recordedByRole==="caregiver"?"Người chăm sóc ("+log.recordedByUid.slice(0,6)+")":"Người cao tuổi";
@@ -159,9 +160,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={[s.card,s.medicationCard]}>
               <View style={s.medicationOverview}>
-                <View style={s.medicationIcon} accessible={false}>
-                  <Pill size={26} strokeWidth={2.1} color={colors.primaryDark}/>
-                </View>
+                <MedicationPhoto compact ownerUid={uid} medicationId={m.id} photo={m.photo}/>
                 <View style={s.medicationDetails}>
                   <View style={s.medicationHeadingRow}>
                     <View style={s.medicationNameGroup}>
@@ -233,11 +232,11 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             <LockKeyhole size={21} color={colors.primaryDark}/>
           </View>
           <View style={s.reminderDetailText}>
-            <Text style={s.reminderSettingTitle}>Hiển thị tên thuốc và liều dùng</Text>
-            <Text style={s.muted}>Có thể xuất hiện trên màn hình khóa</Text>
+            <Text style={s.reminderSettingTitle}>Hiển thị thông tin thuốc</Text>
+            <Text style={s.muted}>Tên và liều có thể hiện trên màn hình khóa. iPhone có thể hiện thêm ảnh.</Text>
           </View>
           <Switch
-            accessibilityLabel="Hiển thị tên thuốc và liều dùng trong thông báo"
+            accessibilityLabel="Hiển thị thông tin và ảnh thuốc trong thông báo"
             value={reminders.showDetails}
             disabled={reminders.busy}
             onValueChange={()=>void reminders.toggleDetails()}
@@ -271,7 +270,6 @@ const s=StyleSheet.create({
   green:{backgroundColor:"#E7F5EB",color:"#20613A"},neutral:{backgroundColor:"#F0F2F4",color:"#59636E"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},red:{backgroundColor:"#FCE8E6",color:"#A3342B"},
   medicationCard:{padding:16,gap:12},
   medicationOverview:{flexDirection:"row",alignItems:"flex-start",gap:12},
-  medicationIcon:{width:44,height:44,borderRadius:13,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
   medicationDetails:{flex:1,minWidth:0,gap:8},
   medicationHeadingRow:{flexDirection:"row",alignItems:"flex-start",gap:8,flexWrap:"wrap"},
   medicationNameGroup:{flex:1,minWidth:130,gap:3},

@@ -1,8 +1,11 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { randomUUID } from "expo-crypto";
+import { File, Paths } from "expo-file-system";
 import { medicationSoundPolicy } from "./medicationSoundPolicy";
 import { caregiverNotificationTimes, type ReminderEvent } from "./schedule";
 import { caregiverReminderCopy, seniorReminderCopy } from "./notificationCopy";
+import { loadMedicationPhoto, medicationPhotoKey } from "./medicationPhotoStorage";
 
 const namespace = "medicare-ai-v2-medication";
 const category = "medicare-medication-actions-v1";
@@ -157,7 +160,7 @@ function notificationContent(uid: string, event: ReminderEvent, showDetails: boo
 export function reconcileMedicationReminders(
   uid: string,
   events: ReminderEvent[] | null,
-  showDetails = false,
+  showDetails?: boolean,
   active: () => boolean = () => true,
 ) {
   return serial(async () => {
@@ -167,17 +170,44 @@ export function reconcileMedicationReminders(
       .filter(item => item.content.data?.namespace === namespace);
     const desired = events === null ? null : new Map(events
       .filter(event => event.at > Date.now() + 1000)
-      .map(event => [notificationId(uid, event), { event, content: notificationContent(uid, event, showDetails) }]));
+      .map(event => {
+        const photo = event.dose.medication.photo;
+        const photoKey = Platform.OS === "ios" && showDetails && photo?.kind === "firestore" ? medicationPhotoKey(photo) : "";
+        return [notificationId(uid, event), { event, content: notificationContent(uid, event, showDetails === true), photoKey }];
+      }));
+    function schedule(identifier: string, at: number, content: import("expo-notifications").NotificationContentInput) {
+      return Notifications.scheduleNotificationAsync({
+        identifier, content,
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at), channelId: channel },
+      });
+    }
     const existing = new Set<string>();
+    const attached = new Set<string>();
     for (const item of scheduled) {
       if (!active()) return 0;
       const target = desired?.get(item.identifier);
+      const currentPhoto = item.content.data?.photoAttachmentKey;
+      if (desired === null && showDetails === false && item.content.data?.ownerUid === uid
+        && typeof item.content.data?.time === "string") {
+        const copy = seniorReminderCopy(item.content.data.time, null);
+        const at = Number(item.identifier.slice(item.identifier.lastIndexOf(":") + 1));
+        if ((currentPhoto || copy.body !== item.content.body) && at > Date.now()) {
+          await schedule(item.identifier, at, {
+            ...copy, categoryIdentifier: category, sound: seniorSound.sound,
+            data: { ...item.content.data, photoAttachmentKey: "" },
+          });
+        }
+      }
       const keep = item.content.data?.ownerUid === uid && (
         desired === null || !!target && item.content.body === target.content.body
           && item.content.title === target.content.title
           && item.content.data?.soundRevision === seniorSoundRevision
+          && (!currentPhoto || currentPhoto === target.photoKey)
       );
-      if (keep) existing.add(item.identifier);
+      if (keep) {
+        existing.add(item.identifier);
+        if (currentPhoto) attached.add(item.identifier);
+      }
       else await Notifications.cancelScheduledNotificationAsync(item.identifier);
     }
     if (!desired || !uid) return 0;
@@ -186,17 +216,46 @@ export function reconcileMedicationReminders(
       if (!active()) return count;
       if (value.event.at <= Date.now() + 1000) continue;
       if (!existing.has(identifier)) {
-        await Notifications.scheduleNotificationAsync({
-          identifier,
-          content: value.content,
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: new Date(value.event.at),
-            channelId: channel,
-          },
-        });
+        await schedule(identifier, value.event.at, value.content);
       }
       count++;
+    }
+    // Submit the timed reminders before attempting any optional image downloads.
+    const candidates = Array.from(desired).filter(([id, item]) => item.photoKey && !attached.has(id)
+      && item.event.at > Date.now() + 3000);
+    const photos = new Map<string, Promise<string | null>>();
+    for (const [, { event }] of candidates) {
+      const medication = event.dose.medication;
+      if (!active()) return count;
+      if (!photos.has(medication.id) && medication.photo) {
+        photos.set(medication.id, loadMedicationPhoto(uid, uid, medication.id, medication.photo).catch(() => null));
+      }
+    }
+    if (!photos.size) return count;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const loaded = await Promise.race([
+      Promise.all(photos.values()).then(() => true),
+      new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), 4000); }),
+    ]).finally(() => clearTimeout(timeout));
+    if (!loaded) return count;
+    for (const [identifier, { event, content, photoKey }] of candidates) {
+      const uri = await photos.get(event.dose.medication.id);
+      if (!active()) return count;
+      if (!uri || event.at <= Date.now() + 3000) continue;
+      const file = new File(Paths.cache, "medicare-notification-" + randomUUID() + ".jpg");
+      try {
+        await file.write(uri.slice(uri.indexOf(",") + 1), { encoding: "base64" });
+        if (!active() || event.at <= Date.now() + 1000) continue;
+        await schedule(identifier, event.at, {
+          ...content,
+          data: { ...content.data, photoAttachmentKey: photoKey },
+          attachments: [{ identifier: "medication-photo", url: file.uri, type: null }],
+        });
+      } catch {
+        // A text reminder with this identifier is already scheduled.
+      } finally {
+        try { if (file.exists) file.delete(); } catch { /* The OS may have moved the attachment. */ }
+      }
     }
     return count;
   });

@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Bell, BellOff, CheckCircle2, ChevronRight, Clock3, HeartPulse, PhoneCall, Pill, Sparkles, UserRound, Users } from "lucide-react-native";
+import { MedicationPhoto } from "@/features/medication/MedicationPhoto";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { colors } from "@/theme";
@@ -199,6 +200,7 @@ export default function FamilyHomeScreen() {
             {firstAlert ? <View style={s.primaryDoseCard}>
               <Text style={s.primaryLabel}>LIỀU CẦN LIÊN HỆ</Text>
               <Text style={s.primaryPatient}>{firstAlert.connection.seniorDisplayName || "Người cao tuổi"}</Text>
+              <MedicationPhoto compact ownerUid={firstAlert.connection.seniorUid} medicationId={firstAlert.medicationId} photo={firstAlert.photo}/>
               <Text style={s.primaryTime}>Liều {firstAlert.scheduledTime} · Chưa xác nhận</Text>
               <Text style={s.primaryHelp}>Vui lòng liên hệ để kiểm tra và hỗ trợ.</Text>
               <View style={s.alertActions}>
@@ -262,6 +264,7 @@ export default function FamilyHomeScreen() {
               const muted = caregiverAlerts.silencedDoseIds.includes(alert.doseId);
               return <View key={seniorUid + ":" + alert.doseId} style={s.compactAlertItem}>
                 <View style={s.compactAlertTop}>
+                  <MedicationPhoto compact ownerUid={seniorUid} medicationId={alert.medicationId} photo={alert.photo}/>
                   <View style={s.flex}>
                     <Text style={s.compactPatient}>{alert.connection.seniorDisplayName || "Người cao tuổi"}</Text>
                     <Text style={s.compactDetail}>Liều {alert.scheduledTime} · {muted ? "Đã tắt chuông" : "Chưa xác nhận"}</Text>

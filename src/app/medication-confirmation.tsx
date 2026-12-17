@@ -6,7 +6,6 @@ import type { User } from "firebase/auth";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { MedicationPhoto } from "@/features/medication/MedicationPhoto";
 import { confirmScheduledDose } from "@/features/medication/medication";
-import { medicationPhotoPath } from "@/features/medication/medicationPhotoStorage";
 import { buildDoses, vietnamDate, type Dose } from "@/features/medication/schedule";
 import { useClock, useScheduleData } from "@/features/medication/useScheduleData";
 import type { Profile } from "@/features/profile/profile";
@@ -33,7 +32,6 @@ function Confirmation({ user, profile, selectedId }: { user: User; profile: Prof
   const ready = medications !== null && logs !== null;
   const dose = ready ? buildDoses(medications, today).find(item => item.id === selectedId) : undefined;
   const confirmed = !!dose && (savedId === dose.id || logs?.some(log => log.id === dose.id));
-  const photo = dose ? medicationPhotoPath(user.uid, dose.medication.id, dose.medication.imageStoragePath) : null;
 
   async function confirm(dose: Dose) {
     if (saving.current || confirmed || Date.now() < dose.at) return;
@@ -68,7 +66,7 @@ function Confirmation({ user, profile, selectedId }: { user: User; profile: Prof
           {!!dose.medication.strengthText && <Text style={styles.body}>{dose.medication.strengthText}</Text>}
           <Text style={styles.fact}>Liều dùng · {dose.medication.dosage} {dose.medication.dosageUnit}</Text>
           <Text style={styles.fact}>Giờ uống · {dose.time}</Text>
-          {!!photo && <MedicationPhoto ownerUid={user.uid} medicationId={dose.medication.id} path={photo} />}
+          <MedicationPhoto ownerUid={user.uid} medicationId={dose.medication.id} photo={dose.medication.photo} />
           {!!dose.medication.directionsText && <Text style={styles.body}>{dose.medication.directionsText}</Text>}
           {confirmed ? <Text accessibilityLiveRegion="polite" style={styles.fact}>Đã ghi nhận uống thuốc</Text>
             : now < dose.at ? <Text style={styles.body}>Chưa đến giờ uống liều này.</Text>

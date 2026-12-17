@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
-import { Pill, ChevronRight, ChevronDown, MoreHorizontal, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
+import { ChevronRight, ChevronDown, MoreHorizontal, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -11,12 +11,13 @@ import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
 import SeniorMedicationDetail from "./SeniorMedicationDetail";
 import MedicationTimePicker from "./MedicationTimePicker";
-import { MedicationPhotoField } from "./MedicationPhoto";
+import { MedicationPhoto, MedicationPhotoField } from "./MedicationPhoto";
 import type { MedicationPhotoChange } from "./medicationPhotoStorage";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
 import { selectRequestedConnection } from "@/features/connection/caregiverSelection";
 import {
   createMedicationRequest, deleteMedication, medicationErrorMessage,
+  MedicationPhotoConflictError,
   reactivateMedication, reviewMedicationRequest, saveMedication, stopMedication,
   watchMedicationIntakeLogs, watchMedicationNotifications, watchMedicationRequests,
   watchMedications, type MedicationIntakeLogRecord, type MedicationNotificationRecord,
@@ -265,6 +266,7 @@ function MedicationContent({
     savedTimes.current = [...item.intakeTimes];
     setEditorOwner(scope);
     setCalendar(null);
+    // Keep the photo reference from the moment the editor opens.
     setEditing(item);
     setRequestReason("");
     setDraft({
@@ -327,6 +329,17 @@ function MedicationContent({
         : (editing ? "Đã cập nhật thông tin thuốc." : "Đã thêm thuốc mới."));
     } catch (error) {
       const message = medicationErrorMessage(error);
+      if (error instanceof MedicationPhotoConflictError) {
+        Alert.alert("Ảnh thuốc đã thay đổi", message, [{
+          text: "Tải lại danh sách",
+          onPress: () => {
+            setEditor(false);
+            setCalendar(null);
+            setRetry(value => value + 1);
+          },
+        }]);
+        return;
+      }
       if (photoChange && seniorPage) setFormError(message);
       Alert.alert("Quản lý thuốc", message);
     } finally {
@@ -724,7 +737,7 @@ function MedicationContent({
           ) : visible.map(item => (
             <View key={item.id} style={[styles.medicationCard, family && styles.caregiverCard, seniorPage && styles.seniorCard]}>
               <View style={styles.medicationTop}>
-                {(seniorPage || family) && <View style={styles.medIcon}><Pill size={22} color={colors.primary} strokeWidth={2}/></View>}
+                <MedicationPhoto compact transparent={seniorPage} ownerUid={selectedSeniorUid} medicationId={item.id} photo={item.photo} />
                 <View style={styles.flex}>
                   <Text style={[styles.medicationName, family && styles.caregiverName, seniorPage && styles.seniorName]}>{item.name}</Text>
                   {!!item.strengthText && <Text style={[styles.muted, family && styles.caregiverStrength, seniorPage && styles.seniorStrength]}>{item.strengthText}</Text>}
@@ -881,8 +894,8 @@ function MedicationContent({
             </>}
             <Text style={styles.fieldLabel}>Dạng thuốc</Text>
             <View style={styles.formChoices}>{MEDICATION_FORMS.map(form => <Pressable key={form.value} onPress={() => patch("dosageForm", form.value as MedicationForm)} style={[styles.choice, draft.dosageForm === form.value && styles.choiceActive]}><Text style={[styles.choiceText, draft.dosageForm === form.value && styles.choiceTextActive]}>{form.label}</Text></Pressable>)}</View>
-            {!family && editor && <MedicationPhotoField disabled={busy} change={photoChange}
-              stored={editing?.imageStoragePath ? { ownerUid: selectedSeniorUid, medicationId: editing.id, path: editing.imageStoragePath } : undefined}
+            {!family && editor && <MedicationPhotoField disabled={busy} transparent={seniorPage} change={photoChange}
+              stored={editing?.photo ? { ownerUid: selectedSeniorUid, medicationId: editing.id, photo: editing.photo } : undefined}
               onChange={change => { setFormError(""); setPhotoChange(change); }} onPicking={setPhotoPicking} />}
             {seniorPage && <>
               <Text style={styles.formSection}>2. Liều dùng và lịch uống</Text>
@@ -1068,7 +1081,6 @@ const styles = StyleSheet.create({
   standalonePanel:{backgroundColor:colors.background,borderWidth:0,padding:0,gap:14},
   overview:{backgroundColor:colors.soft,borderRadius:16,padding:16},
   seniorCard:{backgroundColor:colors.surface,padding:16,gap:9},
-  medIcon:{width:38,height:38,borderRadius:12,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
   seniorAction:{minHeight:48,borderWidth:1,borderColor:colors.border,borderRadius:13,backgroundColor:colors.surface,padding:12,justifyContent:"center",gap:4},
   seniorActionText:{color:colors.primaryDark,fontSize:15,fontWeight:"700",flexShrink:1},
   inlineAction:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},

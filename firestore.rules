@@ -139,22 +139,125 @@ service cloud.firestore {
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
           'dosageForm', 'frequency', 'intakeTimes', 'directionsText',
           'startDate', 'endDate', 'notes', 'status', 'createdByUid',
-          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision', 'imageStoragePath'
+          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision',
+          'image', 'imageStoragePath', 'catalogImageId'
         ]);
     }
 
-    function isMedicationPhotoPath(path, uid, medicationId) {
-      let parts = path.split('/');
-      return parts.size() == 6
-        && parts[0] == 'elderlyProfiles' && parts[1] == uid
-        && parts[2] == 'medications' && parts[3] == medicationId
-        && parts[4] == 'photos' && parts[5].matches('^[A-Za-z0-9]{20}[.]jpg$');
+    function medicationPhotoPath(uid, medicationId, imageId) {
+      return /databases/$(database)/documents/elderlyProfiles/$(uid)/medications/$(medicationId)/images/$(imageId);
     }
 
-    function hasValidMedicationPhoto(data, uid, medicationId) {
-      return !('imageStoragePath' in data)
-        || (data.imageStoragePath is string && data.imageStoragePath.size() <= 400
-          && isMedicationPhotoPath(data.imageStoragePath, uid, medicationId));
+    function medicationPhotoChunkPath(uid, medicationId, imageId, chunkId) {
+      return /databases/$(database)/documents/elderlyProfiles/$(uid)/medications/$(medicationId)/images/$(imageId)/chunks/$(chunkId);
+    }
+
+    function medicationPhotoOwnerPath(uid, medicationId) {
+      return /databases/$(database)/documents/elderlyProfiles/$(uid)/medications/$(medicationId);
+    }
+
+    function linksMedicationPhoto(data, uid, imageId, count) {
+      return data is map && data.ownerUid == uid
+        && data.get('image', {}) is map
+        && data.get('image', {}).get('imageId', '') == imageId
+        && data.image.imageChunkCount == count;
+    }
+
+    function isNewMedicationPhotoRef(image, uid, medicationId) {
+      return image is map && image.keys().hasAll([
+          'imageId', 'imageSource', 'imageChunkCount', 'imageMimeType', 'imageUpdatedAt'
+        ]) && image.keys().size() == 5
+        && image.imageSource == 'firestore' && image.imageMimeType == 'image/jpeg'
+        && image.imageId is string && image.imageId.matches('^[A-Za-z0-9]{20}$')
+        && image.imageChunkCount in [1, 2] && image.imageUpdatedAt == request.time
+        && matchesNewMedicationPhoto(image, getAfter(medicationPhotoPath(uid, medicationId, image.imageId)).data, uid, medicationId);
+    }
+
+    function matchesNewMedicationPhoto(image, manifest, uid, medicationId) {
+      return manifest is map && manifest.ownerUid == uid && manifest.medicationId == medicationId
+        && manifest.imageId == image.imageId && manifest.imageChunkCount == image.imageChunkCount
+        && manifest.status == 'active' && manifest.createdAt == request.time;
+    }
+
+    function canChangeMedicationPhoto(before, after, uid, medicationId) {
+      let previous = before.get('image', {});
+      let current = after.get('image', {});
+      return (!('imageStoragePath' in after) || after.imageStoragePath == before.get('imageStoragePath', null)
+          && 'imageStoragePath' in before)
+        && (after.get('catalogImageId', null) == before.get('catalogImageId', null)
+          || !('catalogImageId' in after)
+          || (after.catalogImageId is string && after.catalogImageId.matches('^[A-Za-z0-9_-]{1,80}$')))
+        && (!('image' in after) || (!after.keys().hasAny(['imageStoragePath', 'catalogImageId'])
+          && (current == previous || isNewMedicationPhotoRef(current, uid, medicationId))))
+        && (current == previous || !('image' in before)
+          || !existsAfter(medicationPhotoPath(uid, medicationId, previous.imageId)));
+    }
+
+    function medicationImageBase64Length(bytes) {
+      return int((bytes + 2) / 3) * 4;
+    }
+
+    function canCreateMedicationPhoto(uid, medicationId, imageId) {
+      let data = request.resource.data;
+      return hasValidElderlyProfile(uid)
+        && data.keys().hasAll([
+          'imageId', 'ownerUid', 'medicationId', 'uploadedByUid', 'uploadedByRole', 'contentType',
+          'encoding', 'sizeBytes', 'imageChunkCount', 'source', 'status', 'createdAt', 'updatedAt'
+        ]) && data.keys().size() == 13
+        && data.imageId == imageId && imageId.matches('^[A-Za-z0-9]{20}$')
+        && data.ownerUid == uid && data.medicationId == medicationId
+        && data.uploadedByUid == uid && data.uploadedByRole == 'elderly'
+        && data.contentType == 'image/jpeg' && data.encoding == 'base64'
+        && data.sizeBytes is int && data.sizeBytes >= 4 && data.sizeBytes <= 1048576
+        && data.imageChunkCount == (medicationImageBase64Length(data.sizeBytes) > 716800 ? 2 : 1)
+        && data.source in ['camera', 'library'] && data.status == 'active'
+        && data.createdAt == request.time && data.updatedAt == request.time
+        && linksMedicationPhoto(getAfter(medicationPhotoOwnerPath(uid, medicationId)).data, uid, imageId, data.imageChunkCount)
+        && getAfter(medicationPhotoChunkPath(uid, medicationId, imageId, '0000')).data.createdAt == request.time
+        && (data.imageChunkCount == 1
+          || getAfter(medicationPhotoChunkPath(uid, medicationId, imageId, '0001')).data.createdAt == request.time);
+    }
+
+    function canCreateMedicationPhotoChunk(uid, medicationId, imageId, chunkId) {
+      let parent = getAfter(medicationPhotoPath(uid, medicationId, imageId)).data;
+      let data = request.resource.data;
+      return hasValidElderlyProfile(uid) && parent is map && parent.createdAt == request.time
+        && parent.ownerUid == uid && parent.medicationId == medicationId && parent.imageId == imageId && parent.status == 'active'
+        && data.keys().hasAll(['ownerUid', 'medicationId', 'imageId', 'index', 'base64', 'createdAt'])
+        && data.keys().size() == 6
+        && data.ownerUid == uid && data.medicationId == medicationId && data.imageId == imageId
+        && data.index is int && data.index >= 0 && data.index < parent.imageChunkCount
+        && chunkId == ['0000', '0001'][data.index]
+        && data.base64 is string && data.base64.size() > 0
+        && data.base64.size() == (data.index == parent.imageChunkCount - 1
+          ? medicationImageBase64Length(parent.sizeBytes) - data.index * 716800 : 716800)
+        && data.base64.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && (data.index != 0 || data.base64.matches('^/9j/.*'))
+        && (data.index == parent.imageChunkCount - 1
+          ? validMedicationImagePadding(data.base64, parent.sizeBytes % 3)
+          : !data.base64.matches('.*=$'))
+        && data.createdAt == request.time;
+    }
+
+    function validMedicationImagePadding(value, remainder) {
+      return remainder == 1 ? value.matches('.*==$')
+        : (remainder == 2 ? value.matches('.*[^=]=$') : !value.matches('.*=$'));
+    }
+
+    function canReadMedicationPhoto(uid, medicationId, imageId, data) {
+      let medication = get(medicationPhotoOwnerPath(uid, medicationId)).data;
+      return data is map && data.status == 'active' && data.ownerUid == uid
+        && data.medicationId == medicationId && data.imageId == imageId
+        && linksMedicationPhoto(medication, uid, imageId, data.imageChunkCount)
+        && medication.status in ['active', 'inactive'] && canAccessMedicationProfile(uid);
+    }
+
+    function canDeleteMedicationPhoto(uid, medicationId, imageId, data) {
+      let medication = getAfter(medicationPhotoOwnerPath(uid, medicationId)).data;
+      return hasValidElderlyProfile(uid) && data.ownerUid == uid
+        && !linksMedicationPhoto(medication, uid, imageId, data.imageChunkCount)
+        && !existsAfter(medicationPhotoChunkPath(uid, medicationId, imageId, '0000'))
+        && !existsAfter(medicationPhotoChunkPath(uid, medicationId, imageId, '0001'));
     }
 
     function hasValidMedicationTime(value) {
@@ -457,7 +560,7 @@ service cloud.firestore {
           'name', 'strengthText', 'dosage', 'dosageUnit', 'dosageForm',
           'frequency', 'intakeTimes', 'directionsText', 'startDate',
           'endDate', 'notes', 'status', 'createdByUid', 'updatedByUid',
-          'updatedAt', 'deletedAt', 'revision', 'imageStoragePath'
+          'updatedAt', 'deletedAt', 'revision', 'image', 'imageStoragePath', 'catalogImageId'
         ])
         && (
           (
@@ -1350,10 +1453,24 @@ service cloud.firestore {
       // Both the owner and a connected caregiver may read; only the owner writes.
       allow get, list: if canAccessMedicationProfile(uid);
       allow create: if isValidMedicationCreate(uid)
-        && hasValidMedicationPhoto(request.resource.data, uid, medicationId);
-      allow update: if isValidMedicationUpdate(uid)
-        && hasValidMedicationPhoto(request.resource.data, uid, medicationId);
+        && canChangeMedicationPhoto({}, request.resource.data, uid, medicationId);
+      allow update: if (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['image', 'imageStoragePath', 'catalogImageId'])
+          || canChangeMedicationPhoto(resource.data, request.resource.data, uid, medicationId))
+        && isValidMedicationUpdate(uid);
       allow delete: if false;
+
+      match /images/{imageId} {
+        allow get: if signedIn() && canReadMedicationPhoto(uid, medicationId, imageId, resource.data);
+        allow create: if canCreateMedicationPhoto(uid, medicationId, imageId);
+        allow delete: if canDeleteMedicationPhoto(uid, medicationId, imageId, resource.data);
+
+        match /chunks/{chunkId} {
+          allow get, list: if signedIn() && canReadMedicationPhoto(uid, medicationId, imageId,
+            get(medicationPhotoPath(uid, medicationId, imageId)).data);
+          allow create: if canCreateMedicationPhotoChunk(uid, medicationId, imageId, chunkId);
+          allow delete: if hasValidElderlyProfile(uid) && !existsAfter(medicationPhotoPath(uid, medicationId, imageId));
+        }
+      }
     }
 
     match /elderlyProfiles/{uid}/medicationRequests/{requestId} {

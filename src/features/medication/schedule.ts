@@ -1,3 +1,5 @@
+import type { MedicationPhotoReference } from "./medicationPhotoStorage";
+
 // All persisted schedule dates follow the existing profile timezone, Vietnam (UTC+7).
 export const VIETNAM_OFFSET = 7 * 60 * 60 * 1000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -15,7 +17,7 @@ export type ScheduleMedication = {
   frequency: number;
   intakeTimes: string[];
   status: "active";
-  imageStoragePath?: string;
+  photo?: MedicationPhotoReference | null;
 };
 
 export type Dose = {

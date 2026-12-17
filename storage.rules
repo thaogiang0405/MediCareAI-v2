@@ -52,13 +52,6 @@ service firebase.storage {
     match /elderlyProfiles/{uid}/medications/{medicationId}/photos/{fileName} {
       allow get: if signedIn() && request.auth.uid == uid && isElderlyOwner(uid)
         && matchesMedicationPhoto(uid, medicationId, fileName);
-      allow create: if signedIn() && request.auth.uid == uid && isElderlyOwner(uid)
-        && resource == null
-        && fileName.matches('^[A-Za-z0-9]{20}[.]jpg$')
-        && request.resource.contentType == 'image/jpeg'
-        && request.resource.size > 0 && request.resource.size <= 2097152;
-      allow delete: if signedIn() && request.auth.uid == uid && isElderlyOwner(uid)
-        && !matchesMedicationPhoto(uid, medicationId, fileName);
     }
 
     match /elderlyProfiles/{uid}/prescriptions/{prescriptionId}/original.jpg {
