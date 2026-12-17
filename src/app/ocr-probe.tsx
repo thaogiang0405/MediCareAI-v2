@@ -17,8 +17,9 @@ import {
 } from "@/features/medication/validation";
 import { parsePrescriptionText } from "@/features/medication/prescriptionParser";
 import MedicationTimePicker from "@/features/medication/MedicationTimePicker";
+import MedicationImageField, { toMedicationImageInput, type MedicationImageSelection } from "@/features/medication/MedicationImageField";
 
-type SelectedImage = { uri: string; base64: string; width: number; height: number; source: "camera" | "library" };
+type SelectedImage = MedicationImageSelection;
 type Job = { image: string };
 type OcrCandidate = { confidence: number; text: string };
 
@@ -58,7 +59,7 @@ function stageLabel(status: unknown) {
 
 function emptyDraft(): MedicationDraft {
   return { name: "", strengthText: "", dosage: "", dosageUnit: "", dosageForm: "other",
-    frequency: 0, intakeTimes: [], directionsText: "", startDate: "", endDate: "", notes: "" };
+    frequency: 0, intakeTimes: [], directionsText: "", startDate: "", endDate: "", notes: "", imageId: null };
 }
 
 export default function OcrProbe() {
@@ -83,6 +84,7 @@ export default function OcrProbe() {
   const [selectedCandidateIndex, setSelectedCandidateIndex] = useState(0);
   const [alternativeResultsOpen, setAlternativeResultsOpen] = useState(false);
   const [drafts, setDrafts] = useState<MedicationDraft[]>([]);
+  const [medicationImages, setMedicationImages] = useState<(MedicationImageSelection | null)[]>([]);
   const [sourceNameLines, setSourceNameLines] = useState<string[]>([]);
   const [nameConfirmed, setNameConfirmed] = useState<boolean[]>([]);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
@@ -109,7 +111,7 @@ export default function OcrProbe() {
   function resetResult() {
     resultScroll.current = false; setStatus(""); setOcrOutcome("idle");
     setError(""); setCandidates([]); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false);
-    setDrafts([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); setSaveError("");
+    setDrafts([]); setMedicationImages([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]); setSaveError("");
   }
 
   async function pick(camera: boolean) {
@@ -167,6 +169,7 @@ export default function OcrProbe() {
     }
     const parsed = parsePrescriptionText(selectedCandidate.text);
     setDrafts(parsed.medications);
+    setMedicationImages(parsed.medications.map(() => null));
     setSourceNameLines(parsed.sourceNameLines);
     setNameConfirmed(parsed.medications.map(() => false));
     setParseWarnings(parsed.warnings);
@@ -185,6 +188,7 @@ export default function OcrProbe() {
     setDrafts(current => current.filter((_, itemIndex) => itemIndex !== index));
     setSourceNameLines(current => current.filter((_, itemIndex) => itemIndex !== index));
     setNameConfirmed(current => current.filter((_, itemIndex) => itemIndex !== index));
+    setMedicationImages(current => current.filter((_, itemIndex) => itemIndex !== index));
   }
 
   function changeFrequency(index: number, count: number) {
@@ -203,6 +207,7 @@ export default function OcrProbe() {
   function addManualDraft() {
     if (drafts.length >= 10) return;
     setDrafts(current => [...current, emptyDraft()]);
+    setMedicationImages(current => [...current, null]);
     setSourceNameLines(current => [...current, ""]);
     setNameConfirmed(current => [...current, false]);
   }
@@ -221,9 +226,11 @@ export default function OcrProbe() {
         source: selected.source,
         width: selected.width,
         height: selected.height,
+        imageKind: "prescription" as const,
       } : undefined;
-      if (family) await createMedicationRequestsFromPrescription(user, profile, seniorUid, normalized, image);
-      else if (profile.role === "senior") await createMedicationsFromPrescription(user, profile, seniorUid, normalized, image);
+      const medicationImageInputs = medicationImages.map(toMedicationImageInput);
+      if (family) await createMedicationRequestsFromPrescription(user, profile, seniorUid, normalized, image, medicationImageInputs);
+      else if (profile.role === "senior") await createMedicationsFromPrescription(user, profile, seniorUid, normalized, image, medicationImageInputs);
       else throw new Error("wrong-role");
       const photoMessage = " Ảnh đơn thuốc gốc đã được lưu riêng tư trong hồ sơ người cao tuổi để chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại.";
       const message = family
@@ -353,7 +360,7 @@ export default function OcrProbe() {
               <Text style={styles.alternativeToggleText}>{alternativeResultsOpen ? "Ẩn các cách đọc khác" : "Nội dung chưa đúng? Xem cách đọc khác"}</Text>
               {alternativeResultsOpen ? <ChevronDown size={19} color={colors.primaryDark}/> : <ChevronRight size={19} color={colors.primaryDark}/>}
             </Pressable>
-            {alternativeResultsOpen && candidates.map((candidate,index) => index !== selectedCandidateIndex && <Pressable key={index} accessibilityRole="button" style={styles.alternativeOption} onPress={() => {setSelectedCandidateIndex(index);setAlternativeResultsOpen(false);setDrafts([]);setSourceNameLines([]);setNameConfirmed([]);setParseWarnings([]);}}>
+            {alternativeResultsOpen && candidates.map((candidate,index) => index !== selectedCandidateIndex && <Pressable key={index} accessibilityRole="button" style={styles.alternativeOption} onPress={() => {setSelectedCandidateIndex(index);setAlternativeResultsOpen(false);setDrafts([]);setMedicationImages([]);setSourceNameLines([]);setNameConfirmed([]);setParseWarnings([]);}}>
               <Text style={styles.alternativeTitle}>Cách đọc khác {index + 1}</Text>
               <Text style={styles.muted} numberOfLines={3}>{candidate.text.trim() || "Chưa đọc được nội dung."}</Text>
             </Pressable>)}
@@ -381,6 +388,11 @@ export default function OcrProbe() {
                 <Text style={styles.nameConfirmText}>Tôi đã đối chiếu tên thuốc với ảnh gốc và xác nhận chính xác.</Text>
               </Pressable>
               {!nameConfirmed[index] && <Text style={styles.warning}>Tên thuốc chưa được xác nhận. Nếu OCR đọc sai, hãy sửa tên trước khi tích xác nhận.</Text>}
+              <MedicationImageField
+                value={medicationImages[index] ?? null}
+                disabled={saving}
+                onChange={image => setMedicationImages(current => current.map((item, itemIndex) => itemIndex === index ? image : item))}
+              />
               <Text style={styles.fieldLabel}>Hàm lượng</Text>
               <TextInput editable={!saving} placeholderTextColor={colors.muted} value={draft.strengthText} onChangeText={value => updateDraft(index, { strengthText: value })} style={styles.input} placeholder="Ví dụ: 500 mg" />
               <View style={styles.row}>
