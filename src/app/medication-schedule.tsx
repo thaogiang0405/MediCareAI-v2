@@ -85,7 +85,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
     return()=>{active=false;stop();};
   },[uid]);
   useEffect(()=>{
-    if(!prescriptionRecords||!medications){setMedicationPhotoUris({});return;}
+    if(!prescriptionRecords||!medications)return;
     let active=true;
     const imageIds=Array.from(new Set(medications.map(item=>item.imageId).filter((id):id is string=>typeof id==="string"&&!!id)));
     void Promise.all(imageIds.map(async id=>{
@@ -180,7 +180,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={[s.card,s.medicationCard]}>
               <View style={s.medicationOverview}>
-                <MedicationPhoto uri={m.imageId ? medicationPhotoUris[m.imageId] ?? null : null}/>
+                <MedicationPhoto uri={prescriptionRecords && m.imageId ? medicationPhotoUris[m.imageId] ?? null : null}/>
                 <View style={s.medicationDetails}>
                   <View style={s.medicationHeadingRow}>
                     <View style={s.medicationNameGroup}>
