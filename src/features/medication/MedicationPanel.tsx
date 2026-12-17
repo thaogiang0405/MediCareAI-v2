@@ -562,8 +562,8 @@ function MedicationContent({
                       {!!request.reviewNote && <Text style={styles.accessibleBody}>Phản hồi: {request.reviewNote}</Text>}
                       {!family && request.status === "pending" && (
                         <View style={styles.actions}>
-                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.primaryButton, styles.accessibleReviewButton]} onPress={() => confirmReview(request, "approved")}><Text style={[styles.primaryText, styles.accessibleActionText]}>Duyệt và áp dụng</Text></Pressable>
-                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.deleteButton, styles.accessibleRejectButton]} onPress={() => confirmReview(request, "rejected")}><Text style={[styles.deleteText, styles.accessibleActionText]}>Từ chối</Text></Pressable>
+                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.primaryButton, styles.accessibleReviewButton]} onPress={() => confirmReview(request, "approved")}><Text style={[styles.primaryText, styles.accessiblePrimaryActionText]}>Duyệt và áp dụng</Text></Pressable>
+                          <Pressable accessibilityRole="button" disabled={busy} style={[styles.deleteButton, styles.accessibleRejectButton]} onPress={() => confirmReview(request, "rejected")}><Text style={[styles.deleteText, styles.accessibleRejectText]}>Từ chối</Text></Pressable>
                         </View>
                       )}
                     </View>
@@ -1160,7 +1160,7 @@ function MedicationNotificationCard({ item, read, removable, disabled, onRead, o
         <Text style={styles.accessibleActionText}>Đã đọc</Text>
       </Pressable> : removable ? <Pressable accessibilityRole="button" accessibilityLabel="Xóa thông báo đã đọc" disabled={disabled}
         onPress={onDismiss} style={[styles.notificationAction, styles.accessibleNotificationAction]}>
-        <Text style={[styles.notificationDeleteText, styles.accessibleActionText]}>Xóa</Text>
+        <Text style={[styles.notificationDeleteText, styles.accessibleRejectText]}>Xóa</Text>
       </Pressable> : <Text style={styles.accessibleMeta}>Đề xuất cần xử lý</Text>}
     </View>
   </View>;
@@ -1294,6 +1294,8 @@ const styles = StyleSheet.create({
   accessibleNotificationCard: { gap: 9, padding: 14 },
   accessibleNotificationAction: { minHeight: 56, minWidth: 76, paddingHorizontal: 16, paddingVertical: 10 },
   accessibleActionText: { color: colors.primaryDark, fontSize: 18, lineHeight: 24, fontWeight: "800" },
+  accessiblePrimaryActionText: { color: colors.white, fontSize: 18, lineHeight: 24, fontWeight: "800" },
+  accessibleRejectText: { color: "#B42318", fontSize: 18, lineHeight: 24, fontWeight: "800" },
   accessibleReviewButton: { minHeight: 58, paddingHorizontal: 17, flexGrow: 1 },
   accessibleRejectButton: { minHeight: 58, paddingHorizontal: 17, justifyContent: "center" },
   heading: { flexDirection: "row", alignItems: "center", gap: 12 },
