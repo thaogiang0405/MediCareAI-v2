@@ -417,13 +417,62 @@ export async function saveMedication(
   seniorUid: string,
   medication: MedicationRecord | null,
   draft: MedicationDraft,
+  image?: PrescriptionImageInput | null,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   if (!medication) {
-    await createMedication(user, profile, seniorUid, draft);
+    if (!image) {
+      await createMedication(user, profile, seniorUid, { ...draft, imageId: draft.imageId ?? null });
+      return;
+    }
+    const medicationRef = doc(medicationCollection(seniorUid));
+    const upload = await uploadPrescriptionImage(
+      user, profile, seniorUid, { ...image, imageKind: "medication" }, [medicationRef.id], [],
+    );
+    try {
+      const batch = writeBatch(database());
+      attachPrescriptionMetadata(batch, seniorUid, upload);
+      batch.set(medicationRef, {
+        ...draft,
+        imageId: upload.id,
+        ownerUid: seniorUid,
+        createdByUid: user.uid,
+        updatedByUid: user.uid,
+        status: "active",
+        deletedAt: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        revision: 1,
+      });
+      await batch.commit();
+    } catch (error) {
+      await deleteUnlinkedPrescriptionImage(upload).catch(() => {});
+      throw error;
+    }
     return;
   }
-  await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status);
+
+  if (image === undefined) {
+    await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status);
+    return;
+  }
+  if (image === null) {
+    await updateMedicationRecord(user, profile, seniorUid, medication, { ...draft, imageId: null }, medication.status);
+    return;
+  }
+
+  const upload = await uploadPrescriptionImage(
+    user, profile, seniorUid, { ...image, imageKind: "medication" }, [medication.id], [],
+  );
+  try {
+    await updateMedicationRecord(
+      user, profile, seniorUid, medication, { ...draft, imageId: upload.id },
+      medication.status, null, null, upload,
+    );
+  } catch (error) {
+    await deleteUnlinkedPrescriptionImage(upload).catch(() => {});
+    throw error;
+  }
 }
 
 export async function stopMedication(
