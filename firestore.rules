@@ -133,7 +133,7 @@ service cloud.firestore {
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
           'dosageForm', 'frequency', 'intakeTimes', 'directionsText',
           'startDate', 'endDate', 'notes', 'status', 'createdByUid',
-          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision', 'imageId'
+          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision'
         ])
         && data.keys().hasOnly([
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
@@ -445,7 +445,7 @@ service cloud.firestore {
           'name', 'strengthText', 'dosage', 'dosageUnit', 'dosageForm',
           'frequency', 'intakeTimes', 'directionsText', 'startDate',
           'endDate', 'notes', 'status', 'createdByUid', 'updatedByUid',
-          'updatedAt', 'deletedAt', 'revision'
+          'updatedAt', 'deletedAt', 'revision', 'imageId'
         ])
         && (
           (
