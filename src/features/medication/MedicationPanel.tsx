@@ -11,6 +11,7 @@ import type { Profile } from "@/features/profile/profile";
 import { colors } from "@/theme";
 import SeniorMedicationDetail from "./SeniorMedicationDetail";
 import MedicationTimePicker from "./MedicationTimePicker";
+import MedicationImageField, { toMedicationImageInput, type MedicationImageSelection } from "./MedicationImageField";
 import { watchConnections, type ConnectionRecord } from "@/features/connection/connection";
 import { selectRequestedConnection } from "@/features/connection/caregiverSelection";
 import {
@@ -31,7 +32,7 @@ import {
 
 const EMPTY: MedicationDraft = {
   name: "", strengthText: "", dosage: "", dosageUnit: "viên", dosageForm: "tablet",
-  frequency: 1, intakeTimes: ["08:00"], directionsText: "", startDate: "", endDate: "", notes: "",
+  frequency: 1, intakeTimes: ["08:00"], directionsText: "", startDate: "", endDate: "", notes: "", imageId: null,
 };
 
 export type MedicationPanelView = "medications" | "updates";
@@ -106,6 +107,9 @@ function MedicationContent({
   const [editor, setEditor] = useState(false);
   const [editing, setEditing] = useState<MedicationRecord | null>(null);
   const [draft, setDraft] = useState<MedicationDraft>(EMPTY);
+  const [selectedMedicationImage, setSelectedMedicationImage] = useState<MedicationImageSelection | null>(null);
+  const [medicationImageChanged, setMedicationImageChanged] = useState(false);
+  const [existingMedicationImage, setExistingMedicationImage] = useState<{ id: string; uri: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
   const [retry, setRetry] = useState(0);
@@ -121,7 +125,7 @@ function MedicationContent({
   const [prescriptionSnapshot, setPrescriptionSnapshot] = useState<{ scope: string; items: PrescriptionRecord[] } | null>(null);
   const [prescriptionFailure, setPrescriptionFailure] = useState<{ scope: string; message: string } | null>(null);
   const [sourceImageLoading, setSourceImageLoading] = useState<{ scope: string; prescriptionId: string } | null>(null);
-  const [sourceImage, setSourceImage] = useState<{ scope: string; uri: string; medicationName: string } | null>(null);
+  const [sourceImage, setSourceImage] = useState<{ scope: string; uri: string; medicationName: string; imageKind: "prescription" | "medication" } | null>(null);
 
   useEffect(() => {
     if (!family) return;
@@ -250,7 +254,10 @@ function MedicationContent({
     setCalendar(null);
     setEditing(null);
     setRequestReason("");
-    setDraft(seniorPage ? { ...EMPTY, intakeTimes: [""] } : EMPTY);
+    setSelectedMedicationImage(null);
+    setMedicationImageChanged(false);
+    setExistingMedicationImage(null);
+    setDraft(seniorPage ? { ...EMPTY, intakeTimes: [""], imageId: null } : EMPTY);
     setEditor(true);
   }
 
@@ -262,12 +269,15 @@ function MedicationContent({
     setEditing(item);
     setRequestReason("");
     setDraft({
-      name: item.name, strengthText: item.strengthText, dosage: item.dosage,
+      name: item.name, strengthText: item.strengthText, dosage: item.dosage, imageId: item.imageId ?? null,
       dosageUnit: item.dosageUnit, dosageForm: item.dosageForm,
       frequency: item.frequency, intakeTimes: seniorPage ? Array.from({length: item.frequency}, (_, i) => item.intakeTimes[i] ?? "") : item.intakeTimes.length ? item.intakeTimes : ["08:00"],
       directionsText: item.directionsText, startDate: item.startDate,
       endDate: item.endDate, notes: item.notes,
     });
+    setSelectedMedicationImage(null);
+    setMedicationImageChanged(false);
+    setExistingMedicationImage(null);
     setEditor(true);
   }
 
@@ -311,9 +321,11 @@ function MedicationContent({
           normalized.name,
           normalized,
           requestReason,
+          medicationImageChanged ? toMedicationImageInput(selectedMedicationImage) : undefined,
         );
       } else {
-        await saveMedication(user, profile, selectedSeniorUid, editing, normalized);
+        await saveMedication(user, profile, selectedSeniorUid, editing, normalized,
+          medicationImageChanged ? toMedicationImageInput(selectedMedicationImage) : undefined);
       }
       setEditor(false);
       Alert.alert("Quản lý thuốc", family
@@ -424,7 +436,7 @@ function MedicationContent({
     setSourceImageLoading({ scope: targetScope, prescriptionId: record.id });
     try {
       const uri = await loadPrescriptionImage(user, profile, targetSeniorUid, record);
-      setSourceImage({ scope: targetScope, uri, medicationName });
+      setSourceImage({ scope: targetScope, uri, medicationName, imageKind: record.imageKind });
     } catch (error) {
       Alert.alert("Ảnh đơn thuốc gốc", prescriptionErrorMessage(error));
       setSourceImage(current => current?.scope === targetScope ? null : current);
@@ -451,7 +463,8 @@ function MedicationContent({
   const isReady = !!selectedSeniorUid && medications !== null && !loadError;
   const detailOpen = seniorPage && detailId !== null;
   const detailItem = detailOpen ? medications?.find(item => item.id === detailId && item.status !== "deleted") : undefined;
-  const detailPrescription = detailItem ? prescriptions?.find(record => record.linkedMedicationIds.includes(detailItem.id)) : undefined;
+  const detailPrescription = detailItem ? prescriptions?.find(record => record.imageKind === "prescription" && record.linkedMedicationIds.includes(detailItem.id)) : undefined;
+  const detailMedicationImage = detailItem?.imageId ? prescriptions?.find(record => record.id === detailItem.imageId && record.imageKind === "medication") : undefined;
 
   return (
     <View style={[styles.panel, (seniorPage || family) && styles.standalonePanel]}>
@@ -865,6 +878,12 @@ function MedicationContent({
             {seniorPage && <Text style={styles.formSection}>1. Thông tin thuốc</Text>}
             <Field label="Tên thuốc *" senior={seniorPage} error={seniorPage && formError.toLowerCase().includes("tên thuốc") ? formError : undefined} value={draft.name} onChange={value => patch("name", value)} placeholder="Ví dụ: Paracetamol" />
             <Field label="Hàm lượng" senior={seniorPage} error={seniorPage && formError.toLowerCase().includes("hàm lượng") ? formError : undefined} value={draft.strengthText} onChange={value => patch("strengthText", value)} placeholder="Ví dụ: 500 mg" />
+            <MedicationImageField
+              value={selectedMedicationImage}
+              existingUri={!medicationImageChanged && existingMedicationImage?.id === editing?.imageId ? existingMedicationImage.uri : null}
+              disabled={busy}
+              onChange={image => { setSelectedMedicationImage(image); setMedicationImageChanged(true); }}
+            />
             {!seniorPage && <>
             <View style={styles.row}>
               <View style={styles.half}><Field label="Liều lượng *" value={draft.dosage} onChange={value => patch("dosage", value)} placeholder="Ví dụ: 1" /></View>
@@ -930,7 +949,7 @@ function MedicationContent({
           <View style={styles.imageModalCard}>
             <View style={styles.imageModalHeader}>
               <View style={styles.flex}>
-                <Text style={styles.imageModalTitle}>Ảnh đơn thuốc gốc</Text>
+                <Text style={styles.imageModalTitle}>{sourceImage?.imageKind === "medication" ? "Ảnh nhận diện thuốc" : "Ảnh đơn thuốc gốc"}</Text>
                 {!!sourceImage?.medicationName && <Text style={styles.muted}>Thuốc: {sourceImage.medicationName}</Text>}
               </View>
               <Pressable accessibilityRole="button" onPress={() => setSourceImage(null)}>
