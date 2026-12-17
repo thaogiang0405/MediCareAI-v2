@@ -596,64 +596,129 @@ function attachPrescriptionMetadata(
 }
 
 export async function createMedicationsFromPrescription(
-  user: User, profile: Profile, seniorUid: string, drafts: MedicationDraft[], image?: PrescriptionImageInput,
+  user: User,
+  profile: Profile,
+  seniorUid: string,
+  drafts: MedicationDraft[],
+  image?: PrescriptionImageInput,
+  medicationImages: (PrescriptionImageInput | null)[] = [],
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   if (!Array.isArray(drafts) || drafts.length < 1 || drafts.length > 10
-    || drafts.some(draft => medicationValidationError(draft) !== null)) throw new Error("invalid-request");
+    || drafts.some(draft => medicationValidationError(draft) !== null)
+    || (medicationImages.length > 0 && medicationImages.length !== drafts.length)) {
+    throw new Error("invalid-request");
+  }
 
   const db = database();
   const medicationRefs = drafts.map(() => doc(medicationCollection(seniorUid)));
-  const upload = image
-    ? await uploadPrescriptionImage(user, profile, seniorUid, image, medicationRefs.map(item => item.id), [])
-    : null;
+  const uploads: PrescriptionUpload[] = [];
   try {
+    const prescriptionUpload = image
+      ? await uploadPrescriptionImage(
+        user, profile, seniorUid, { ...image, imageKind: "prescription" }, medicationRefs.map(item => item.id), [],
+      )
+      : null;
+    if (prescriptionUpload) uploads.push(prescriptionUpload);
+    const medicationUploads: (PrescriptionUpload | null)[] = [];
+    for (let index = 0; index < drafts.length; index += 1) {
+      const selectedImage = medicationImages[index];
+      const upload = selectedImage
+        ? await uploadPrescriptionImage(
+          user, profile, seniorUid, { ...selectedImage, imageKind: "medication" }, [medicationRefs[index].id], [],
+        )
+        : null;
+      medicationUploads.push(upload);
+      if (upload) uploads.push(upload);
+    }
+
     const batch = writeBatch(db);
-    if (upload) attachPrescriptionMetadata(batch, seniorUid, upload);
+    uploads.forEach(upload => attachPrescriptionMetadata(batch, seniorUid, upload));
     drafts.forEach((draft, index) => batch.set(medicationRefs[index], {
-      ...draft, ownerUid: seniorUid, createdByUid: user.uid, updatedByUid: user.uid,
-      status: "active", deletedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), revision: 1,
+      ...draft,
+      imageId: medicationUploads[index]?.id ?? draft.imageId ?? null,
+      ownerUid: seniorUid,
+      createdByUid: user.uid,
+      updatedByUid: user.uid,
+      status: "active",
+      deletedAt: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      revision: 1,
     }));
     await batch.commit();
-    return upload?.id ?? null;
+    return prescriptionUpload?.id ?? null;
   } catch (error) {
-    if (upload) await deleteUnlinkedPrescriptionImage(upload).catch(() => {});
+    await Promise.all(uploads.map(upload => deleteUnlinkedPrescriptionImage(upload).catch(() => {})));
     throw error;
   }
 }
 
 export async function createMedicationRequestsFromPrescription(
-  user: User, profile: Profile, seniorUid: string, drafts: MedicationDraft[], image?: PrescriptionImageInput,
+  user: User,
+  profile: Profile,
+  seniorUid: string,
+  drafts: MedicationDraft[],
+  image?: PrescriptionImageInput,
+  medicationImages: (PrescriptionImageInput | null)[] = [],
 ) {
   assertCaregiver(user, profile, seniorUid);
   if (!Array.isArray(drafts) || drafts.length < 1 || drafts.length > 10
-    || drafts.some(draft => medicationValidationError(draft) !== null)) throw new Error("invalid-request");
+    || drafts.some(draft => medicationValidationError(draft) !== null)
+    || (medicationImages.length > 0 && medicationImages.length !== drafts.length)) {
+    throw new Error("invalid-request");
+  }
 
   const db = database();
   const requestRefs = drafts.map(() => doc(requestCollection(seniorUid)));
   const notificationRefs = drafts.map(() => doc(notificationCollection(seniorUid)));
-  const upload = image
-    ? await uploadPrescriptionImage(user, profile, seniorUid, image, [], requestRefs.map(item => item.id))
-    : null;
+  const uploads: PrescriptionUpload[] = [];
   try {
+    const prescriptionUpload = image
+      ? await uploadPrescriptionImage(
+        user, profile, seniorUid, { ...image, imageKind: "prescription" }, [], requestRefs.map(item => item.id),
+      )
+      : null;
+    if (prescriptionUpload) uploads.push(prescriptionUpload);
+    const medicationUploads: (PrescriptionUpload | null)[] = [];
+    for (let index = 0; index < drafts.length; index += 1) {
+      const selectedImage = medicationImages[index];
+      const upload = selectedImage
+        ? await uploadPrescriptionImage(
+          user, profile, seniorUid, { ...selectedImage, imageKind: "medication" }, [], [requestRefs[index].id],
+        )
+        : null;
+      medicationUploads.push(upload);
+      if (upload) uploads.push(upload);
+    }
+
     const batch = writeBatch(db);
-    if (upload) attachPrescriptionMetadata(batch, seniorUid, upload);
+    uploads.forEach(upload => attachPrescriptionMetadata(batch, seniorUid, upload));
     drafts.forEach((draft, index) => {
       const medicationName = draft.name.trim().slice(0, 120);
       batch.set(requestRefs[index], {
-        ownerUid: seniorUid, medicationId: null, medicationName, requestType: "create", proposedData: draft,
-        requestedByUid: user.uid, reason: "Đề xuất thêm thuốc từ kết quả OCR đơn thuốc.",
-        status: "pending", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-        reviewedByUid: null, reviewedAt: null, reviewNote: "",
+        ownerUid: seniorUid,
+        medicationId: null,
+        medicationName,
+        requestType: "create",
+        proposedData: { ...draft, imageId: medicationUploads[index]?.id ?? draft.imageId ?? null },
+        requestedByUid: user.uid,
+        reason: "Đề xuất thêm thuốc từ kết quả OCR đơn thuốc.",
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        reviewedByUid: null,
+        reviewedAt: null,
+        reviewNote: "",
       });
       batch.set(notificationRefs[index], notificationData(
         seniorUid, profile, "proposal_submitted", null, medicationName, requestRefs[index].id, "create",
       ));
     });
     await batch.commit();
-    return upload?.id ?? null;
+    return prescriptionUpload?.id ?? null;
   } catch (error) {
-    if (upload) await deleteUnlinkedPrescriptionImage(upload).catch(() => {});
+    await Promise.all(uploads.map(upload => deleteUnlinkedPrescriptionImage(upload).catch(() => {})));
     throw error;
   }
 }
