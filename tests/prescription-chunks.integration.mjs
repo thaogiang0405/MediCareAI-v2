@@ -77,7 +77,7 @@ function chunkRef(store, ownerUid, id, index = 0) {
     String(index).padStart(4, "0"));
 }
 
-function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera") {
+function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera", imageKind = "prescription") {
   const caregiver = role === "caregiver";
   return {
     ownerUid,
@@ -88,6 +88,7 @@ function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera") {
     uploadedByUid: uploaderUid,
     uploadedByRole: role,
     source,
+    imageKind,
     width: 1200,
     height: 1800,
     linkedMedicationIds: caregiver ? [] : ["med-1"],
@@ -130,6 +131,24 @@ test("Phase 06: owner and connected caregiver can read Firestore prescription im
   if (!ownerReadsCaregiverChunk.exists() || !caregiverReadsOwnerChunk.exists() || caregiverListsChunks.size !== 1) {
     throw new Error("Expected the owner and connected caregiver to read the active prescription chunks.");
   }
+});
+
+
+test("Phase 06: medication-photo manifests are readable only by the owner and connected caregiver", async () => {
+  await seedConnectedPair();
+  const caregiver = db("f1");
+  const senior = db("s1");
+  const parent = prescriptionRef(caregiver, "s1", "medication-photo");
+  await assertSucceeds(setDoc(parent, prescriptionData("s1", "medication-photo", "f1", "caregiver", "camera", "medication")));
+  await assertSucceeds(setDoc(
+    chunkRef(caregiver, "s1", "medication-photo"),
+    chunkData("s1", "medication-photo", "f1"),
+  ));
+  await assertSucceeds(updateDoc(parent, { status: "active" }));
+  const manifest = await assertSucceeds(getDoc(prescriptionRef(senior, "s1", "medication-photo")));
+  if (manifest.data().imageKind !== "medication") throw new Error("Expected a medication image manifest.");
+  await assertSucceeds(getDoc(chunkRef(senior, "s1", "medication-photo")));
+  await assertFails(getDoc(prescriptionRef(db("s2"), "s1", "medication-photo")));
 });
 
 test("Phase 06: unrelated and disconnected accounts cannot read prescription metadata or chunks", async () => {
