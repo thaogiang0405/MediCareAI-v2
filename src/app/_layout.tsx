@@ -1,4 +1,5 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Button, Text, View } from "react-native";
@@ -9,6 +10,22 @@ import { CaregiverAlertProvider } from "@/features/medication/CaregiverAlertProv
 
 function Routes() {
   const session = useAuth();
+  const router = useRouter();
+  const initialHomeKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (session.status === "guest") {
+      initialHomeKey.current = null;
+      return;
+    }
+    if (session.status !== "ready" || !session.user || !session.profile) return;
+
+    const routeKey = session.user.uid + ":" + session.profile.role;
+    if (initialHomeKey.current === routeKey) return;
+    initialHomeKey.current = routeKey;
+
+    router.replace(session.profile.role === "senior" ? "/home/senior" : "/home/family");
+  }, [session.status, session.user?.uid, session.profile?.role, router]);
   if (session.status === "loading") return <View style={{flex:1,justifyContent:"center",alignItems:"center"}}><ActivityIndicator size="large"/><Text>Đang kiểm tra tài khoản...</Text></View>;
   if (session.status === "error") return <View style={{flex:1,justifyContent:"center",padding:24,gap:16}}><Text>{session.message}</Text>{services && <Button title="Thử lại" onPress={()=>void session.refresh()}/>} {session.user && <Button title="Đăng xuất" onPress={()=>void session.logout().catch(()=>{})}/>}</View>;
   return <Stack screenOptions={{headerShown:false}}>
