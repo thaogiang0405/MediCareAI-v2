@@ -113,3 +113,28 @@ test("does not treat a numbered instruction as a medicine name", () => {
 `);
   assert.equal(result.medications.length, 0);
 });
+
+
+test("parses multiple exact times written in one OCR context without losing later slots", () => {
+  const result = parsePrescriptionText(`
+Tên thuốc: Sample Gamma 250 mg
+Mỗi lần 1 viên; ngày 2 lần.
+Thời điểm: 07:00, 12:30 và 19:45.
+`);
+  assert.equal(result.medications.length, 1);
+  assert.equal(result.medications[0].frequency, 2);
+  assert.deepEqual(result.medications[0].intakeTimes, ["07:00", "12:30"]);
+  assert.match(result.warnings.join(" "), /nhiều hơn số lần/);
+});
+
+test("recognizes additional strength units and multiplier dose notation", () => {
+  const result = parsePrescriptionText(`
+Tên thuốc: Sample Omega 0,5 mmol
+Liều dùng: 1/2 viên x 2 lần/ngày.
+`);
+  assert.equal(result.medications.length, 1);
+  assert.equal(result.medications[0].strengthText, "0,5 mmol");
+  assert.equal(result.medications[0].dosage, "1/2");
+  assert.equal(result.medications[0].dosageUnit, "viên");
+  assert.equal(result.medications[0].frequency, 2);
+});
