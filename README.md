@@ -56,7 +56,7 @@ notepad .env
 ```
 Đặt EXPO_PUBLIC_FIREBASE_MODE=emulator và EXPO_PUBLIC_FIREBASE_EMULATOR_HOST bằng IPv4 LAN của máy Windows. Chỉ dùng Wi-Fi riêng tin cậy, không mở port ra Internet. Cài Java JDK 21 nếu thiếu. CMD 1:
 ```cmd
-npx firebase-tools emulators:start --config firebase.emulator.json --project demo-medicare-ai --only auth,firestore
+npx firebase-tools@15.34.1 emulators:start --config firebase.emulator.json --project demo-medicare-ai --only auth,firestore
 ```
 CMD 2:
 ```cmd
