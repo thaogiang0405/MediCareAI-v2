@@ -152,7 +152,7 @@ function PrescriptionContent({
               : !!loadError
                 ? <Text style={styles.error}>{loadError}</Text>
                 : records?.length === 0
-                  ? <Text style={styles.muted}>Chưa có ảnh đơn thuốc nào được lưu.</Text>
+                  ? <Text style={styles.muted}>Chưa có ảnh thuốc nào được lưu.</Text>
                   : records?.map(record => (
                     <View key={record.id} style={styles.record}>
                       <View style={styles.recordInfo}>
