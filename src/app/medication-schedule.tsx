@@ -160,7 +160,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={[s.card,s.medicationCard]}>
               <View style={s.medicationOverview}>
-                <MedicationPhoto compact ownerUid={uid} medicationId={m.id} photo={m.photo}/>
+                <MedicationPhoto compact transparent ownerUid={uid} medicationId={m.id} photo={m.photo}/>
                 <View style={s.medicationDetails}>
                   <View style={s.medicationHeadingRow}>
                     <View style={s.medicationNameGroup}>
