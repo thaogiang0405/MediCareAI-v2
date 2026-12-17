@@ -18,18 +18,9 @@ import {useClock,useScheduleData} from "@/features/medication/useScheduleData";
 import {useReminderSettings} from "@/features/medication/ReminderProvider";
 import {loadPrescriptionImage,watchPrescriptions,type PrescriptionRecord} from "@/features/medication/prescriptions";
 const dateLabel=(date:string)=>date.split("-").reverse().join("/");
-function MedicationPhoto({user,profile,uid,imageId,records}:{user:User;profile:Profile;uid:string;imageId?:string|null;records:PrescriptionRecord[]|null}){
-  const [uri,setUri]=useState<string|null>(null);
-  useEffect(()=>{
-    if(!imageId||!records){setUri(null);return;}
-    const record=records.find(item=>item.id===imageId&&item.imageKind==="medication");
-    if(!record){setUri(null);return;}
-    let active=true;
-    void loadPrescriptionImage(user,profile,uid,record).then(value=>{if(active)setUri(value);}).catch(()=>{if(active)setUri(null);});
-    return()=>{active=false;};
-  },[user,profile,uid,imageId,records]);
+function MedicationPhoto({uri}:{uri:string|null}){
   return uri
-    ? <Image accessibilityLabel="Ảnh nhận diện thuốc" source={{uri}} style={s.medicationPhoto} resizeMode="cover"/>
+    ? <Image accessibilityLabel="Ảnh nhận diện thuốc" source={{uri}} style={s.medicationPhoto} resizeMode="contain"/>
     : <View style={s.medicationIcon} accessible={false}><Pill size={26} strokeWidth={2.1} color={colors.primaryDark}/></View>;
 }
 function recorder(log:MedicationIntakeLogRecord,profile:Profile,uid:string,name:string){
@@ -87,11 +78,25 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   const actionLock=useRef(false),speechVersion=useRef(0),mounted=useRef(true);
   const {medications,logs,incomplete,medicationError,logError}=useScheduleData(uid,date,retry);
   const [prescriptionRecords,setPrescriptionRecords]=useState<PrescriptionRecord[]|null>(null);
+  const [medicationPhotoUris,setMedicationPhotoUris]=useState<Record<string,string>>({});
   useEffect(()=>{
     let active=true;
     const stop=watchPrescriptions(uid,items=>{if(active)setPrescriptionRecords(items);},()=>{if(active)setPrescriptionRecords(null);});
     return()=>{active=false;stop();};
   },[uid]);
+  useEffect(()=>{
+    if(!prescriptionRecords||!medications){setMedicationPhotoUris({});return;}
+    let active=true;
+    const imageIds=Array.from(new Set(medications.map(item=>item.imageId).filter((id):id is string=>typeof id==="string"&&!!id)));
+    void Promise.all(imageIds.map(async id=>{
+      const record=prescriptionRecords.find(item=>item.id===id&&item.imageKind==="medication");
+      if(!record)return null;
+      try{return [id,await loadPrescriptionImage(user,profile,uid,record)] as const;}catch{return null;}
+    })).then(entries=>{
+      if(active)setMedicationPhotoUris(Object.fromEntries(entries.filter((entry):entry is readonly [string,string]=>entry!==null)));
+    });
+    return()=>{active=false;};
+  },[prescriptionRecords,medications,user,profile,uid]);
   const reminders=useReminderSettings();
   const past=date<today;
   const doses=useMemo(()=>past?[]:buildDoses(medications??[],date),[past,medications,date]);
@@ -175,7 +180,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={[s.card,s.medicationCard]}>
               <View style={s.medicationOverview}>
-                <MedicationPhoto user={user} profile={profile} uid={uid} imageId={m.imageId} records={prescriptionRecords}/>
+                <MedicationPhoto uri={m.imageId ? medicationPhotoUris[m.imageId] ?? null : null}/>
                 <View style={s.medicationDetails}>
                   <View style={s.medicationHeadingRow}>
                     <View style={s.medicationNameGroup}>
