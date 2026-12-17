@@ -14,6 +14,7 @@ export type ScheduleMedication = {
   endDate: string;
   frequency: number;
   intakeTimes: string[];
+  imageId?: string | null;
   status: "active";
 };
 
@@ -57,6 +58,7 @@ export function isScheduleMedication(value: unknown): value is ScheduleMedicatio
     && typeof m.dosage === "string" && !!m.dosage.trim()
     && typeof m.dosageUnit === "string" && !!m.dosageUnit.trim()
     && typeof m.directionsText === "string"
+    && (m.imageId === undefined || m.imageId === null || typeof m.imageId === "string")
     && typeof m.startDate === "string" && (!m.startDate || validDate(m.startDate))
     && typeof m.endDate === "string" && (!m.endDate || validDate(m.endDate))
     && (!m.startDate || !m.endDate || m.endDate >= m.startDate)
