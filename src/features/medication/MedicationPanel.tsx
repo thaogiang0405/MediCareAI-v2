@@ -98,6 +98,7 @@ function MedicationContent({
   const savedTimes = useRef<string[]>([]);
   const router = useRouter();
   const [connections, setConnections] = useState<ConnectionRecord[] | null>(family ? null : []);
+  const [seniorConnections, setSeniorConnections] = useState<ConnectionRecord[]>([]);
   const [seniorUid, setSeniorUid] = useState(family ? requestedSeniorUid : user.uid);
   const [medicationSnapshot, setMedicationSnapshot] = useState<{
     scope: string;
@@ -142,6 +143,12 @@ function MedicationContent({
       requestedSeniorUid ? () => { setConnections(null); setConnectionError("Chưa xác minh được kết nối. Kiểm tra mạng hoặc thử tải lại."); } : undefined,
     );
   }, [family, user.uid, retry, requestedSeniorUid]);
+
+  // Names from authorized connections are a fallback for older events outside the feed.
+  useEffect(() => {
+    if (family) return;
+    return watchConnections(user.uid, "senior", setSeniorConnections, () => setSeniorConnections([]), () => setSeniorConnections([]));
+  }, [family, user.uid, retry]);
 
   const selectedConnection = family && !connectionError
     ? requestedSeniorUid
@@ -249,14 +256,12 @@ function MedicationContent({
   const activeCount = (medications ?? []).filter(item => item.status === "active").length;
   const pendingRequests = requests?.filter(item => item.status === "pending") ?? null;
   const pendingRequestCount = pendingRequests?.length ?? null;
-  // The senior inbox shows actionable proposals once, followed by their outcome.
-  // Keep unmatched submission events as a fallback if the related data is unavailable.
-  const seniorNotifications = notifications?.filter(item =>
-    item.eventType !== "proposal_submitted" || !item.requestId ||
-    !(pendingRequests?.some(request => request.id === item.requestId) ||
-      notifications?.some(event => event.eventType === "proposal_reviewed" && event.requestId === item.requestId))
-  ) ?? null;
-  const displayedRequests = family ? requests : pendingRequests;
+  const inboxNotifications = filterProposalNotifications(notifications, pendingRequests);
+  const displayedRequests = pendingRequests;
+
+  function senderName(request: MedicationRequestRecord) {
+    return resolveProposalSender(request, user.uid, profile.fullName, notifications, family ? connections ?? [] : seniorConnections);
+  }
 
   function openCreate() {
     setFormError("");
@@ -486,37 +491,27 @@ function MedicationContent({
 
   const notificationPanel = (
     <View style={[styles.requestPanel, family && styles.caregiverSection]}>
-            {family ? (
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "notifications" }}
-                style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "notifications" ? null : "notifications")}>
-                <View style={styles.flex}>
-                  <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-                  <Text style={styles.muted}>{notifications === null ? "Đang tải..." : notifications.length + " thông báo gần nhất"}</Text>
-                </View>
-                <ChevronDown size={21} color={colors.primaryDark}/>
-              </Pressable>
-            ) : <>
-              <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-              <Text style={styles.muted}>Đánh dấu đã đọc, sau đó vuốt sang trái để xóa.</Text>
-            </>}
-            {notificationError ? <Text style={styles.error}>{notificationError}</Text> : notifications === null
-              ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
-               : !family
-                ? <SeniorNotificationList key={user.uid} ownerUid={user.uid} notifications={seniorNotifications ?? []} requests={requestError ? null : requests}/>
-              : notifications.length === 0
-                ? <Text style={styles.muted}>Chưa có thông báo về thuốc.</Text>
-                : family && expandedSection !== "notifications"
-                  ? <View style={styles.sectionSummary}>
-                      <Text style={styles.detail}>{notificationMessage(notifications[0])}</Text>
-                      <Text style={styles.muted}>{formatMedicationTimestamp(notifications[0].createdAt?.toDate())} · {notifications[0].actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
-                    </View>
-                  : notifications.slice(0, 10).map(item => (
-                    <View key={item.id} style={styles.notificationCard}>
-                      <Text style={styles.detail}>{notificationMessage(item)}</Text>
-                      <Text style={styles.muted}>{formatMedicationTimestamp(item.createdAt?.toDate())} · {item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
-                    </View>
-                  ))}
+      {family ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "notifications" }}
+          style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "notifications" ? null : "notifications")}>
+          <View style={styles.flex}>
+            <Text style={styles.requestHeading}>Thông báo thuốc</Text>
+            <Text style={styles.muted}>Xem kết quả và cập nhật về thuốc.</Text>
           </View>
+          <ChevronDown size={21} color={colors.primaryDark}/>
+        </Pressable>
+      ) : <Text style={styles.requestHeading}>Thông báo thuốc</Text>}
+      {(!family || expandedSection === "notifications") && (
+        <>
+          <Text style={styles.muted}>Đánh dấu đã đọc, sau đó vuốt sang trái để xóa.</Text>
+          {notificationError ? <Text style={styles.error}>{notificationError}</Text> : inboxNotifications === null
+            ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
+            : <MedicationNotificationList key={user.uid + ":" + selectedSeniorUid + ":" + profile.role}
+                storageKey={family ? "medicare:caregiver-notification-preferences:v1:" + user.uid + ":" + selectedSeniorUid : notificationPreferenceKey(user.uid)}
+                notifications={inboxNotifications} requests={requestError ? null : requests}/>}
+        </>
+      )}
+    </View>
   );
   const requestPanel = (
     <View style={[styles.requestPanel, family && styles.caregiverSection]}>
@@ -524,8 +519,8 @@ function MedicationContent({
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: expandedSection === "requests" }}
                 style={styles.sectionToggle} onPress={() => setExpandedSection(value => value === "requests" ? null : "requests")}>
                 <View style={styles.flex}>
-                  <Text style={styles.requestHeading}>Đề xuất của bạn</Text>
-                  <Text style={styles.muted}>{requests === null ? "Đang tải..." : requests.length + " đề xuất · " + (pendingRequestCount ?? 0) + " chờ duyệt"}</Text>
+                  <Text style={styles.requestHeading}>Đề xuất chờ duyệt</Text>
+                  <Text style={styles.muted}>{pendingRequestCount === null ? "Đang tải..." : pendingRequestCount + " đề xuất chờ người cao tuổi quyết định"}</Text>
                 </View>
                 <ChevronDown size={21} color={colors.primaryDark}/>
               </Pressable>
@@ -533,13 +528,14 @@ function MedicationContent({
             {requestError ? <Text style={styles.error}>{requestError}</Text> : displayedRequests === null
               ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Đang tải đề xuất...</Text></View>
               : displayedRequests.length === 0
-                ? <Text style={styles.muted}>{family ? "Bạn chưa gửi đề xuất nào." : "Không có đề xuất chờ duyệt."}</Text>
+                ? <Text style={styles.muted}>Không có đề xuất chờ duyệt.</Text>
                 : family && expandedSection !== "requests"
                   ? <View style={styles.sectionSummary}>
                       <Text style={styles.detail}>{requestTypeLabel(displayedRequests[0].requestType)}: {displayedRequests[0].medicationName}</Text>
+                      <Text style={styles.muted}>Người gửi: {senderName(displayedRequests[0])}</Text>
                       <Text style={styles.muted}>{formatMedicationTimestamp(displayedRequests[0].createdAt?.toDate())} · {requestStatusLabel(displayedRequests[0].status)}</Text>
                     </View>
-                  : (family ? displayedRequests.slice(0, 8) : displayedRequests).map(request => {
+                  : displayedRequests.map(request => {
                   const currentMedication = request.medicationId
                     ? medications?.find(item => item.id === request.medicationId)
                     : undefined;
@@ -547,7 +543,7 @@ function MedicationContent({
                   return (
                     <View key={request.id} style={styles.requestCard}>
                       <Text style={styles.medicationName}>{requestTypeLabel(request.requestType)}: {request.medicationName}</Text>
-                      <Text style={styles.muted}>Người gửi: {family ? request.requestedByUid.slice(0, 8) : notifications?.find(event => event.eventType === "proposal_submitted" && event.requestId === request.id)?.actorName || "Người chăm sóc"} · {requestStatusLabel(request.status)}</Text>
+                      <Text style={styles.muted}>Người gửi: {senderName(request)} · {requestStatusLabel(request.status)}</Text>
                       {!!currentMedication && <Text style={styles.detail}>
                         Thông tin hiện tại: {currentMedication.name} · {currentMedication.dosage} {currentMedication.dosageUnit} · {currentMedication.frequency} lần/ngày
                       </Text>}
@@ -678,7 +674,7 @@ function MedicationContent({
           )}
           {(!compact || view === "updates") && (
             <>
-          {family ? <>{notificationPanel}{requestPanel}</> : <>{requestPanel}{notificationPanel}</>}
+          {requestPanel}{notificationPanel}
             </>
           )}
           {(!compact || view === "medications") && (
@@ -1036,6 +1032,33 @@ async function saveNotificationPreference(key: string, id: string, preference: N
   }
 }
 
+function resolveProposalSender(
+  request: MedicationRequestRecord,
+  viewerUid: string,
+  viewerName: string,
+  notifications: MedicationNotificationRecord[] | null,
+  connections: ConnectionRecord[],
+) {
+  if (request.requestedByUid === viewerUid && viewerName.trim()) return viewerName.trim();
+  const submitted = notifications?.find(event => event.eventType === "proposal_submitted"
+    && event.requestId === request.id && event.actorUid === request.requestedByUid);
+  const name = submitted?.actorName?.trim();
+  if (name && name !== "Người dùng") return name;
+  const connectionName = connections.find(connection => connection.familyUid === request.requestedByUid)?.familyDisplayName?.trim();
+  return connectionName || "Người chăm sóc";
+}
+
+function filterProposalNotifications(
+  notifications: MedicationNotificationRecord[] | null,
+  pendingRequests: MedicationRequestRecord[] | null,
+) {
+  if (notifications === null) return null;
+  const pendingIds = new Set((pendingRequests ?? []).map(request => request.id));
+  const reviewedIds = new Set(notifications.filter(event => event.eventType === "proposal_reviewed").map(event => event.requestId));
+  return notifications.filter(item => item.eventType !== "proposal_submitted" || !item.requestId
+    || (!pendingIds.has(item.requestId) && !reviewedIds.has(item.requestId)));
+}
+
 function canDismissNotification(item: MedicationNotificationRecord, requests: MedicationRequestRecord[] | null) {
   if (item.eventType !== "proposal_submitted") return true;
   if (!item.requestId || !requests) return false;
@@ -1043,12 +1066,11 @@ function canDismissNotification(item: MedicationNotificationRecord, requests: Me
   return request?.status === "approved" || request?.status === "rejected";
 }
 
-function SeniorNotificationList({ ownerUid, notifications, requests }: {
-  ownerUid: string;
+function MedicationNotificationList({ storageKey, notifications, requests }: {
+  storageKey: string;
   notifications: MedicationNotificationRecord[];
   requests: MedicationRequestRecord[] | null;
 }) {
-  const storageKey = notificationPreferenceKey(ownerUid);
   const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
   const [storageError, setStorageError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1104,13 +1126,13 @@ function SeniorNotificationList({ ownerUid, notifications, requests }: {
     {visible.length === 0 ? <Text style={styles.muted}>Không còn thông báo.</Text> : visible.slice(0, 10).map(item => {
       const read = preferences?.[item.id] === "read" || preferences?.[item.id] === "hidden";
       const removable = canDismissNotification(item, requests);
-      return <SeniorNotificationCard key={item.id} item={item} read={read} removable={removable} disabled={disabled}
+      return <MedicationNotificationCard key={item.id} item={item} read={read} removable={removable} disabled={disabled}
         onRead={() => void savePreference(item.id, "read")} onDismiss={() => confirmDismiss(item)}/>;
     })}
   </>;
 }
 
-function SeniorNotificationCard({ item, read, removable, disabled, onRead, onDismiss }: {
+function MedicationNotificationCard({ item, read, removable, disabled, onRead, onDismiss }: {
   item: MedicationNotificationRecord;
   read: boolean;
   removable: boolean;
@@ -1159,7 +1181,7 @@ function notificationMessage(item: MedicationNotificationRecord) {
     case "proposal_submitted":
       return item.actorName + " đã đề xuất " + requestAction(item.requestType) + " thuốc " + item.medicationName + ".";
     case "proposal_reviewed":
-      return "Người cao tuổi đã " + (item.decision === "approved" ? "duyệt" : "từ chối")
+      return (item.actorName?.trim() || "Người cao tuổi") + " đã " + (item.decision === "approved" ? "duyệt" : "từ chối")
         + " đề xuất " + requestAction(item.requestType) + " thuốc " + item.medicationName + ".";
     case "medication_stopped":
       return item.actorName + " đã ngừng sử dụng thuốc " + item.medicationName + ".";
