@@ -251,7 +251,7 @@ export default function OcrProbe() {
 
         <View style={styles.noticeCard}>
           <View style={styles.iconRow}><Info size={22} color="#854D0E" /><Text style={styles.cardTitle}>Lưu ý khi sử dụng</Text></View>
-          <Text style={styles.noticeText}>Kết quả nhận diện có thể chưa chính xác. Vui lòng đối chiếu tên thuốc, hàm lượng, liều dùng và giờ uống với đơn thuốc gốc trước khi xác nhận.</Text>
+          <Text style={styles.noticeText}>Thông tin nhận diện có thể chưa chính xác. Vui lòng đối chiếu với đơn thuốc gốc trước khi xác nhận.</Text>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:privacyOpen}} style={styles.privacyButton} onPress={() => setPrivacyOpen(v => !v)}>
             <ShieldCheck size={20} color={colors.primaryDark} /><Text style={styles.linkText}>Quyền riêng tư và lưu ảnh</Text>
             {privacyOpen ? <ChevronDown size={20} color={colors.primaryDark}/> : <ChevronRight size={20} color={colors.primaryDark}/>}
@@ -265,27 +265,26 @@ export default function OcrProbe() {
         {!user || !profile || !seniorUid
           ? <Text style={styles.warning}>Không xác định được hồ sơ nhận thuốc. Hãy quay lại Quản lý thuốc.</Text>
           : <View style={styles.profileCard}>
-              <View style={styles.iconRow}><UserRound size={21} color={colors.primaryDark}/><Text style={styles.cardTitle}>{family ? "Hồ sơ người cao tuổi" : "Hồ sơ của bạn"}</Text></View>
-              <Text style={styles.body}>{family ? "Đơn thuốc sẽ được gửi vào hồ sơ người cao tuổi đang chọn để duyệt." : "Bạn đang nhập thuốc vào hồ sơ của chính mình."}</Text>
+              <View style={styles.profileInfo}><UserRound size={21} color={colors.primaryDark}/><View style={styles.profileCopy}><Text style={styles.profileTitle}>Hồ sơ đang sử dụng</Text><Text style={styles.profileDescription}>{family ? "Hồ sơ người cao tuổi · Chờ duyệt đề xuất" : "Hồ sơ cá nhân · Của tôi"}</Text></View></View>
             </View>}
 
         <View style={styles.imageCard}>
-          <View style={styles.iconRow}><FileImage size={23} color={colors.primary}/><Text style={styles.cardTitle}>Chọn ảnh đơn thuốc</Text></View>
-          <Text style={styles.muted}>Chọn ảnh rõ nét, đủ sáng và thấy đầy đủ thông tin trên đơn thuốc.</Text>
+          <View style={styles.iconRow}><FileImage size={23} color={colors.primary}/><Text style={styles.cardTitle}>Bước 1. Chọn ảnh đơn thuốc</Text></View>
+          <Text style={styles.body}>Chọn ảnh rõ nét, đủ sáng và nhìn thấy đầy đủ thông tin trên đơn thuốc.</Text>
           {selected && !previewFailed ? <>
             <Image key={selected.uri} accessibilityLabel="Ảnh đơn thuốc đã chọn" source={{uri:selected.uri}} style={styles.preview} resizeMode="contain" onError={() => {setPreviewFailed(true);setError("Không mở được ảnh xem trước. Hãy chụp lại hoặc chọn ảnh khác.");}} />
             <Text style={styles.muted}>{selected.source === "camera" ? "Ảnh chụp bằng camera" : "Ảnh từ thư viện"} · {selected.width} × {selected.height} px</Text>
           </> : <View style={styles.emptyImage}>
-            <FileImage size={34} color={colors.muted}/>
+            <FileImage size={32} color={colors.primary}/>
             <Text style={styles.body}>{previewFailed ? "Không mở được ảnh" : "Chưa chọn ảnh đơn thuốc"}</Text>
             <Text style={styles.muted}>Ảnh xem trước sẽ xuất hiện tại đây.</Text>
           </View>}
           <View style={styles.pickActions}>
             <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(true)}>
-              <Camera size={22} color={colors.white}/><Text style={styles.pickText}>{selected?.source === "camera" ? "Chụp lại" : "Chụp ảnh"}</Text>
+              <Camera size={22} color={colors.white}/><Text style={styles.pickText}>{selected?.source === "camera" ? "Chụp lại đơn thuốc" : "Chụp ảnh đơn thuốc"}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={!!job || picking || saving} style={[styles.pickButton,(!!job || picking || saving)&&styles.disabled]} onPress={() => void pick(false)}>
-              <ImagePlus size={22} color={colors.white}/><Text style={styles.pickText}>{selected ? "Đổi ảnh" : "Chọn ảnh"}</Text>
+              <ImagePlus size={22} color={colors.white}/><Text style={styles.pickText}>{selected ? "Đổi ảnh" : "Chọn ảnh từ thư viện"}</Text>
             </Pressable>
           </View>
           {picking && <View style={styles.iconRow}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang chuẩn bị ảnh...</Text></View>}
@@ -300,7 +299,7 @@ export default function OcrProbe() {
             {job ? "Đang nhận diện..." : ocrOutcome === "success" ? "Nhận diện lại đơn thuốc" : ocrOutcome === "error" ? "Thử lại nhận diện" : "Nhận diện đơn thuốc"}
           </Text>
         </Pressable>
-        <Text style={styles.ocrHint}>Bạn có thể kiểm tra và chỉnh sửa thông tin trước khi lưu.</Text>
+        <Text style={styles.ocrHint}>{canStartOcr ? "Bạn có thể kiểm tra và chỉnh sửa thông tin trước khi lưu." : "Vui lòng chọn ảnh đơn thuốc để bắt đầu nhận diện."}</Text>
         {job && source && <>
           <View style={styles.imageCard}>
             <View style={styles.iconRow}><ActivityIndicator color={colors.primary}/><Text style={styles.cardTitle}>Đang xử lý ảnh</Text></View>
@@ -438,17 +437,17 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { width:"100%",maxWidth:620,alignSelf:"center",padding:18,gap:14,paddingBottom:32 },
   header:{gap:6},backButton:{minHeight:48,alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:3},backText:{fontSize:16,fontWeight:"700",color:colors.primaryDark},
-  title: { fontSize: 27, fontWeight: "800", color: colors.text },
+  title: { fontSize: 29, fontWeight: "800", color: colors.text },
   noticeCard:{backgroundColor:"#FFF8E7",borderWidth:1,borderColor:"#F2D58B",borderRadius:15,padding:14,gap:10},
-  noticeText:{color:"#80520F",fontSize:15,lineHeight:22},iconRow:{flexDirection:"row",alignItems:"center",gap:8},cardTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:"800",color:colors.text},
+  noticeText:{color:"#70450B",fontSize:17,lineHeight:24},iconRow:{flexDirection:"row",alignItems:"center",gap:8},cardTitle:{flex:1,minWidth:0,fontSize:18,fontWeight:"800",color:colors.text},
   privacyButton:{minHeight:48,flexDirection:"row",alignItems:"center",gap:8},linkText:{flex:1,minWidth:0,fontSize:15,fontWeight:"700",color:colors.primaryDark},
-  profileCard:{backgroundColor:colors.soft,borderRadius:14,padding:10,gap:4},
-  imageCard:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:15,padding:14,gap:12},
-  emptyImage:{minHeight:108,borderWidth:1,borderStyle:"dashed",borderColor:colors.border,borderRadius:12,backgroundColor:colors.background,padding:12,alignItems:"center",justifyContent:"center",gap:6},
-  pickActions:{flexDirection:"row",flexWrap:"wrap",gap:10},pickButton:{flexGrow:1,flexBasis:120,minHeight:54,backgroundColor:colors.primaryDark,borderRadius:12,padding:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},pickText:{flexShrink:1,color:colors.white,fontSize:16,fontWeight:"700",textAlign:"center"},
-  removeImage:{minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},iconPrimary:{flexDirection:"row",gap:8},ocrHint:{fontSize:14,color:colors.muted,textAlign:"center"},
+  profileCard:{backgroundColor:colors.soft,borderRadius:14,paddingHorizontal:12,paddingVertical:10},profileInfo:{minHeight:42,flexDirection:"row",alignItems:"center",gap:10},profileCopy:{flex:1,gap:2},profileTitle:{fontSize:17,fontWeight:"800",color:colors.text},profileDescription:{fontSize:15,lineHeight:21,color:colors.text},
+  imageCard:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:15,padding:14,gap:10},
+  emptyImage:{minHeight:92,borderWidth:1,borderStyle:"dashed",borderColor:colors.border,borderRadius:12,backgroundColor:colors.background,padding:12,alignItems:"center",justifyContent:"center",gap:6},
+  pickActions:{flexDirection:"row",flexWrap:"wrap",gap:10},pickButton:{flexGrow:1,flexBasis:140,minHeight:60,backgroundColor:colors.primaryDark,borderRadius:12,paddingHorizontal:10,paddingVertical:12,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},pickText:{flexShrink:1,color:colors.white,fontSize:16,fontWeight:"700",textAlign:"center",lineHeight:22},
+  removeImage:{minHeight:48,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},iconPrimary:{flexDirection:"row",gap:8},ocrHint:{fontSize:15,lineHeight:22,color:colors.text,textAlign:"center"},
   heading: { fontSize: 18, fontWeight: "700", color: colors.text },
-  body: { fontSize: 16, lineHeight: 24, color: colors.text },
+  body: { fontSize: 17, lineHeight: 25, color: colors.text },
   muted: { fontSize: 14, lineHeight: 20, color: colors.muted },
   warning: { fontSize: 15, lineHeight: 22, color: "#854D0E", backgroundColor: "#FEF3C7", padding: 12, borderRadius: 10 },
   error: { fontSize: 14, lineHeight: 20, color: "#B42318", backgroundColor: "#FEE4E2", padding: 10, borderRadius: 9 },
@@ -459,11 +458,11 @@ const styles = StyleSheet.create({
   meta: { gap: 8 },
   secondary: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, minHeight: 46, justifyContent: "center", alignItems: "center" },
   secondaryText: { fontSize: 15, color: colors.primary, fontWeight: "700" },
-  primary: { backgroundColor: colors.primaryDark, borderRadius: 12, minHeight: 54, alignItems: "center", justifyContent: "center", padding: 12 },
-  primaryDisabled: { backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.border },
-  primaryText: { flexShrink:1, color: "white", fontSize: 16, fontWeight: "700", textAlign: "center" },
-  primaryDisabledText: { color: colors.primaryDark },
-  preview: { width: "100%", height: 320, backgroundColor: colors.background, borderRadius: 12 },
+  primary: { backgroundColor: colors.primaryDark, borderRadius: 12, minHeight: 60, alignItems: "center", justifyContent: "center", padding: 12 },
+  primaryDisabled: { backgroundColor: "#E4E9E9", borderWidth: 1, borderColor: "#AAB8B8" },
+  primaryText: { flexShrink:1, color: "white", fontSize: 17, fontWeight: "800", textAlign: "center" },
+  primaryDisabledText: { color: "#425454" },
+  preview: { width: "100%", height: 240, backgroundColor: colors.background, borderRadius: 12 },
   empty: { backgroundColor: "white", borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, gap: 10 },
   successNotice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 10, backgroundColor: colors.soft },
   successText: { flex: 1, color: colors.primaryDark, fontSize: 14, lineHeight: 20, fontWeight: "700" },
