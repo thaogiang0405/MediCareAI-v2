@@ -157,7 +157,7 @@ function PrescriptionContent({
                     <View key={record.id} style={styles.record}>
                       <View style={styles.recordInfo}>
                         <Text style={styles.recordTitle}>
-                          {record.source === "camera" ? "Ảnh chụp bằng camera" : "Ảnh từ thư viện"}
+                          {record.imageKind === "medication" ? "Ảnh nhận diện thuốc" : record.source === "camera" ? "Ảnh đơn thuốc chụp bằng camera" : "Ảnh đơn thuốc từ thư viện"}
                         </Text>
                         <Text style={styles.muted}>
                           Tải lên bởi {record.uploadedByRole === "caregiver" ? "người chăm sóc" : "người cao tuổi"}
