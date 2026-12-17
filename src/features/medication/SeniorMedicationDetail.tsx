@@ -45,7 +45,7 @@ function Action({label,icon:Icon,onPress,tone="link",disabled=false,loading=fals
 function Fact({label,value}:{label:string;value:string}) {
   return <View style={s.fact}><Text style={s.label}>{label}</Text><Text style={s.copy}>{value}</Text></View>;
 }
-export default function SeniorMedicationDetail({item,busy,notifications,notificationError,intakeLogs,intakeError,prescriptionError,prescriptionsLoading,imageBusy,onOpenPrescription,onSchedule,onEdit,onStop,onReactivate,onDelete}:Props) {
+export default function SeniorMedicationDetail({item,busy,notifications,notificationError,intakeLogs,intakeError,prescriptionError,prescriptionsLoading,imageBusy,onOpenPrescription,onOpenMedicationImage,onSchedule,onEdit,onStop,onReactivate,onDelete}:Props) {
   const [expanded,setExpanded]=useState<"status"|"intake"|null>(null);
   const events=notifications?.filter(event=>event.medicationId===item.id&&(event.eventType==="medication_stopped"||event.eventType==="medication_reactivated"));
   const logs=intakeLogs?.filter(log=>log.medicationId===item.id);
