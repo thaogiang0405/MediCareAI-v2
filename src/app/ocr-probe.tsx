@@ -232,7 +232,7 @@ export default function OcrProbe() {
       if (family) await createMedicationRequestsFromPrescription(user, profile, seniorUid, normalized, image, medicationImageInputs);
       else if (profile.role === "senior") await createMedicationsFromPrescription(user, profile, seniorUid, normalized, image, medicationImageInputs);
       else throw new Error("wrong-role");
-      const photoMessage = " Ảnh đơn thuốc gốc đã được lưu riêng tư trong hồ sơ người cao tuổi để chủ hồ sơ và người chăm sóc đang kết nối có thể xem lại.";
+      const photoMessage = " Ảnh đơn thuốc gốc và các ảnh nhận diện riêng cho từng thuốc (nếu có) đã được lưu riêng tư trong hồ sơ người cao tuổi.";
       const message = family
         ? "Đã gửi " + normalized.length + " đề xuất thuốc. Người cao tuổi phải duyệt trước khi thuốc được thêm chính thức." + photoMessage
         : "Đã thêm " + normalized.length + " loại thuốc vào danh sách quản lý thuốc." + photoMessage;
@@ -338,7 +338,7 @@ export default function OcrProbe() {
                     setError("Chưa đọc được chữ trong ảnh. Hãy chụp lại ở nơi đủ sáng rồi thử lại."); return;
                   }
                   resultScroll.current = true;
-                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setParseWarnings([]);
+                  setCandidates(next); setSelectedCandidateIndex(0); setAlternativeResultsOpen(false); setDrafts([]); setMedicationImages([]); setSourceNameLines([]); setNameConfirmed([]); setParseWarnings([]);
                   setStatus("Đã nhận diện xong"); setOcrOutcome("success"); setJob(null);
                 } else if (message.type === "error") fail(job);
               } catch { fail(job); }
