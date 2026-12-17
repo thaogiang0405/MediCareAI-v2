@@ -496,7 +496,7 @@ function MedicationContent({
               : compact && view === "updates"
                 ? "Thông báo thuốc và đề xuất từ người chăm sóc đang kết nối."
                 : compact
-                  ? "Danh sách thuốc, ảnh đơn thuốc và lịch sử sử dụng."
+                  ? "Danh sách thuốc, ảnh nhận diện thuốc và lịch sử sử dụng."
                   : "Bạn quyết định và quản lý danh sách thuốc của mình. Người chăm sóc chỉ có thể gửi đề xuất."}
           </Text>
         </View>
