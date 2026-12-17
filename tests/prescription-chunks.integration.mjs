@@ -77,7 +77,7 @@ function chunkRef(store, ownerUid, id, index = 0) {
     String(index).padStart(4, "0"));
 }
 
-function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera", imageKind = "prescription") {
+function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera", imageKind = null) {
   const caregiver = role === "caregiver";
   return {
     ownerUid,
@@ -88,7 +88,7 @@ function prescriptionData(ownerUid, id, uploaderUid, role, source = "camera", im
     uploadedByUid: uploaderUid,
     uploadedByRole: role,
     source,
-    imageKind,
+    ...(imageKind ? { imageKind } : {}),
     width: 1200,
     height: 1800,
     linkedMedicationIds: caregiver ? [] : ["med-1"],
