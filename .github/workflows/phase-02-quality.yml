@@ -58,6 +58,9 @@ jobs:
       - name: Firestore Rules Emulator tests
         run: npm run test:rules
 
+      - name: Prescription image chunk Emulator tests
+        run: npm run test:prescriptions
+
       - name: Local Ollama proxy JavaScript syntax
         run: node --check scripts/phase07-ollama-proxy.mjs
 
