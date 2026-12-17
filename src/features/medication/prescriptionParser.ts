@@ -14,9 +14,9 @@ const TIME = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g;
 const TIME_CONTEXT = /(?:thời điểm|thoi diem|dùng lúc|dung luc|uống lúc|uong luc|giờ uống|gio uong|lúc|luc)\s*[:：]?\s*(.*)$/i;
 const DOSE_NUMBER = "(\\d+(?:[.,]\\d+)?|\\d+\\s*\\/\\s*\\d+)";
 const DOSE_UNIT = "(viên\\s*nang|viên(?:\\s*nén)?|ml|gói|giọt|ống|thìa|mg|mcg|µg|g)";
-const DOSE = new RegExp("(?:mỗi\\\\s+lần|liều(?:\\\\s+mẫu|\\\\s+dùng)?|liều\\\\s+uống|uống|dùng)\\\\s*[:：]?\\\\s*" + DOSE_NUMBER + "\\\\s*" + DOSE_UNIT + "(?:\\\\s*\\\\/\\\\s*lần)?", "i");
-const DOSE_SHORT = new RegExp(DOSE_NUMBER + "\\\\s*" + DOSE_UNIT + "\\\\s*\\\\/\\\\s*lần", "i");
-const DOSE_MULTIPLIER = new RegExp(DOSE_NUMBER + "\\\\s*" + DOSE_UNIT + "\\\\s*(?:x|×|\\\\*)\\\\s*\\\\d+\\\\s*(?:lần|lan)(?:\\\\s*\\\\/\\\\s*ngày|\\\\s+mỗi\\\\s+ngày)?", "i");
+const DOSE = new RegExp("(?:mỗi\\s+lần|liều(?:\\s+mẫu|\\s+dùng)?|liều\\s+uống|uống|dùng)\\s*[:：]?\\s*" + DOSE_NUMBER + "\\s*" + DOSE_UNIT + "(?:\\s*\\/\\s*lần)?", "i");
+const DOSE_SHORT = new RegExp(DOSE_NUMBER + "\\s*" + DOSE_UNIT + "\\s*\\/\\s*lần", "i");
+const DOSE_MULTIPLIER = new RegExp(DOSE_NUMBER + "\\s*" + DOSE_UNIT + "\\s*(?:x|×|\\*)\\s*\\d+\\s*(?:lần|lan)(?:\\s*\\/\\s*ngày|\\s+mỗi\\s+ngày)?", "i");
 
 function cleanLine(value: string): string {
   return value.replace(/[•·▪◦]/g, " ").replace(/\s+/g, " ").trim();
