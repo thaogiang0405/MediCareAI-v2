@@ -324,8 +324,8 @@ service cloud.firestore {
           'ownerUid', 'contentType', 'sizeBytes', 'imageChunkCount', 'encoding',
           'uploadedByUid', 'uploadedByRole', 'source', 'width', 'height',
           'linkedMedicationIds', 'linkedRequestIds', 'createdAt', 'status', 'imageKind'
-         && data.get('imageKind', 'prescription') in ['prescription', 'medication']
         ])
+        && data.get('imageKind', 'prescription') in ['prescription', 'medication']
         && data.ownerUid == uid
         && data.contentType == 'image/jpeg'
         && data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 8388608
@@ -483,8 +483,8 @@ service cloud.firestore {
         && data.directionsText is string && data.directionsText.size() <= 500
         && data.startDate is string && data.startDate.size() <= 10
         && data.endDate is string && data.endDate.size() <= 10
-        && data.notes is string && data.notes.size() <= 500;
-        && (data.get('imageId', null) == null || (data.imageId is string && data.imageId.size() >= 1 && data.imageId.size() <= 150 && data.imageId.matches('^[^/]+$')))
+        && data.notes is string && data.notes.size() <= 500
+        && (data.get('imageId', null) == null || (data.imageId is string && data.imageId.size() >= 1 && data.imageId.size() <= 150 && data.imageId.matches('^[^/]+$')));
     }
 
     function hasValidMedicationRequestCreate(uid) {
