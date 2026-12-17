@@ -913,7 +913,7 @@ function MedicationContent({
             <Field label="Hàm lượng" senior={seniorPage} error={seniorPage && formError.toLowerCase().includes("hàm lượng") ? formError : undefined} value={draft.strengthText} onChange={value => patch("strengthText", value)} placeholder="Ví dụ: 500 mg" />
             <MedicationImageField
               value={selectedMedicationImage}
-              existingUri={!medicationImageChanged && existingMedicationImage?.id === editing?.imageId ? existingMedicationImage.uri : null}
+              existingUri={!medicationImageChanged && existingMedicationImage && existingMedicationImage.id === editing?.imageId ? existingMedicationImage.uri : null}
               disabled={busy}
               onChange={image => { setSelectedMedicationImage(image); setMedicationImageChanged(true); }}
             />
