@@ -132,7 +132,7 @@ export default function MedicationImageField({
         {!!previewUri && (
           <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => onChange(null)} style={[styles.removeButton, (disabled || busy) && styles.disabled]}>
             <Trash2 size={18} color="#B42318" />
-            <Text style={styles.removeText}>Xóa ảnh</Text>
+            <Text style={styles.removeText}>Gỡ ảnh</Text>
           </Pressable>
         )}
       </View>
