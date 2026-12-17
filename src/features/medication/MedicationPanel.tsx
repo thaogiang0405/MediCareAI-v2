@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from "react-native";
 import type { User } from "firebase/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ChevronRight, ChevronDown, MoreHorizontal, Plus, Camera, History, Clock, Image as ImageIcon } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -587,10 +588,12 @@ function MedicationContent({
               </Pressable>
             ) : <>
               <Text style={styles.requestHeading}>Thông báo thuốc</Text>
-              <Text style={styles.muted}>Thông báo cập nhật theo thời gian thực cho người cao tuổi và tất cả người chăm sóc đang kết nối.</Text>
+              <Text style={styles.muted}>Đánh dấu đã đọc, sau đó vuốt sang trái để xóa.</Text>
             </>}
             {notificationError ? <Text style={styles.error}>{notificationError}</Text> : notifications === null
               ? <View style={styles.loading}><ActivityIndicator color={colors.primary}/><Text style={styles.muted}>Đang tải thông báo...</Text></View>
+               : !family
+                ? <SeniorNotificationList key={user.uid} ownerUid={user.uid} notifications={notifications} requests={requestError ? null : requests}/>
               : notifications.length === 0
                 ? <Text style={styles.muted}>Chưa có thông báo về thuốc.</Text>
                 : family && expandedSection !== "notifications"
@@ -978,6 +981,153 @@ function formatMedicationTimestamp(value?: Date) {
   return time + " - " + date;
 }
 
+type NotificationPreference = "read" | "hidden";
+type NotificationPreferences = Record<string, NotificationPreference>;
+const notificationPreferenceQueue = new Map<string, Promise<void>>();
+
+function notificationPreferenceKey(uid: string) {
+  return "medicare:senior-notification-preferences:v1:" + uid;
+}
+
+async function readNotificationPreferences(key: string): Promise<NotificationPreferences> {
+  const raw = await AsyncStorage.getItem(key);
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("invalid-notification-preferences");
+  }
+  return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, NotificationPreference] =>
+    entry[1] === "read" || entry[1] === "hidden"));
+}
+
+async function loadNotificationPreferences(key: string) {
+  await notificationPreferenceQueue.get(key);
+  return readNotificationPreferences(key);
+}
+
+async function saveNotificationPreference(key: string, id: string, preference: NotificationPreference) {
+  const operation = (notificationPreferenceQueue.get(key) ?? Promise.resolve()).then(async () => {
+    const current = await readNotificationPreferences(key);
+    const next: NotificationPreferences = { ...current, [id]: preference };
+    await AsyncStorage.setItem(key, JSON.stringify(next));
+    return next;
+  });
+  const tail = operation.then(() => {}, () => {});
+  notificationPreferenceQueue.set(key, tail);
+  try {
+    return await operation;
+  } finally {
+    if (notificationPreferenceQueue.get(key) === tail) notificationPreferenceQueue.delete(key);
+  }
+}
+
+function canDismissNotification(item: MedicationNotificationRecord, requests: MedicationRequestRecord[] | null) {
+  if (item.eventType !== "proposal_submitted") return true;
+  if (!item.requestId || !requests) return false;
+  const request = requests.find(value => value.id === item.requestId);
+  return request?.status === "approved" || request?.status === "rejected";
+}
+
+function SeniorNotificationList({ ownerUid, notifications, requests }: {
+  ownerUid: string;
+  notifications: MedicationNotificationRecord[];
+  requests: MedicationRequestRecord[] | null;
+}) {
+  const storageKey = notificationPreferenceKey(ownerUid);
+  const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [storageError, setStorageError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const writeLock = useRef(false);
+  const active = useRef(false);
+
+  useEffect(() => {
+    active.current = true;
+    let canceled = false;
+    void loadNotificationPreferences(storageKey).then(next => {
+      if (!canceled) { setPreferences(next); setStorageError(false); }
+    }).catch(() => {
+      if (!canceled) setStorageError(true);
+    });
+    return () => { canceled = true; active.current = false; };
+  }, [storageKey, retry]);
+
+  async function savePreference(id: string, preference: NotificationPreference) {
+    if (!active.current || writeLock.current || !preferences || storageError) return;
+    writeLock.current = true;
+    setSaving(true);
+    try {
+      const next = await saveNotificationPreference(storageKey, id, preference);
+      if (active.current) setPreferences(next);
+    } catch {
+      if (active.current) Alert.alert("Chưa lưu được", "Vui lòng thử lại.");
+    } finally {
+      writeLock.current = false;
+      if (active.current) setSaving(false);
+    }
+  }
+
+  function confirmDismiss(item: MedicationNotificationRecord) {
+    if (saving || writeLock.current || preferences?.[item.id] !== "read" || !canDismissNotification(item, requests)) return;
+    Alert.alert("Xóa thông báo?", "Thông báo sẽ được ẩn trên thiết bị này. Đề xuất và lịch sử thuốc vẫn được giữ.", [
+      { text: "Hủy", style: "cancel" },
+      { text: "Xóa", style: "destructive", onPress: () => void savePreference(item.id, "hidden") },
+    ]);
+  }
+
+  const visible = notifications.filter(item => preferences?.[item.id] !== "hidden" || !canDismissNotification(item, requests));
+  const disabled = !preferences || storageError || saving;
+
+  return <>
+    {storageError && <View style={styles.field}>
+      <Text style={styles.error}>Chưa tải được trạng thái thông báo trên thiết bị.</Text>
+      <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setRetry(value => value + 1)}>
+        <Text style={styles.secondaryText}>Thử lại</Text>
+      </Pressable>
+    </View>}
+    {!preferences && !storageError && <ActivityIndicator accessibilityLabel="Đang tải trạng thái thông báo" color={colors.primary}/>}
+    {visible.length === 0 ? <Text style={styles.muted}>Không còn thông báo.</Text> : visible.slice(0, 10).map(item => {
+      const read = preferences?.[item.id] === "read" || preferences?.[item.id] === "hidden";
+      const removable = canDismissNotification(item, requests);
+      return <SeniorNotificationCard key={item.id} item={item} read={read} removable={removable} disabled={disabled}
+        onRead={() => void savePreference(item.id, "read")} onDismiss={() => confirmDismiss(item)}/>;
+    })}
+  </>;
+}
+
+function SeniorNotificationCard({ item, read, removable, disabled, onRead, onDismiss }: {
+  item: MedicationNotificationRecord;
+  read: boolean;
+  removable: boolean;
+  disabled: boolean;
+  onRead: () => void;
+  onDismiss: () => void;
+}) {
+  const canSwipe = read && removable && !disabled;
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, gesture) =>
+      canSwipe && gesture.dx < -18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.6,
+    onPanResponderRelease: (_, gesture) => {
+      if (canSwipe && gesture.dx < -56 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.6) onDismiss();
+    },
+    onPanResponderTerminationRequest: () => true,
+  }), [canSwipe, onDismiss]);
+
+  return <View {...swipe.panHandlers} style={[styles.notificationCard, !read && styles.unreadNotificationCard]}>
+    <Text style={styles.detail}>{notificationMessage(item)}</Text>
+    <Text style={styles.muted}>{formatMedicationTimestamp(item.createdAt?.toDate())} · {item.actorRole === "caregiver" ? "Người chăm sóc" : "Người cao tuổi"}</Text>
+    <View style={styles.notificationActionRow}>
+      <Text style={[styles.muted, !read && styles.unreadNotificationText]}>{read ? "Đã đọc" : "Chưa đọc"}</Text>
+      {!read ? <Pressable accessibilityRole="button" accessibilityLabel="Đánh dấu thông báo đã đọc" disabled={disabled}
+        onPress={onRead} style={styles.notificationAction}>
+        <Text style={styles.secondaryText}>Đã đọc</Text>
+      </Pressable> : removable ? <Pressable accessibilityRole="button" accessibilityLabel="Xóa thông báo đã đọc" disabled={disabled}
+        onPress={onDismiss} style={styles.notificationAction}>
+        <Text style={styles.notificationDeleteText}>Xóa</Text>
+      </Pressable> : <Text style={styles.muted}>Đề xuất cần xử lý</Text>}
+    </View>
+  </View>;
+}
+
 function requestAction(type: MedicationRequestType | null) {
   switch (type) {
     case "create": return "thêm";
@@ -1131,6 +1281,11 @@ const styles = StyleSheet.create({
   requestCard: { gap: 6, padding: 10, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   requestDetails: { gap: 4, padding: 9, borderRadius: 10, backgroundColor: colors.background },
   notificationCard: { gap: 5, padding: 10, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  unreadNotificationCard: { borderColor: colors.primary, borderLeftWidth: 3 },
+  unreadNotificationText: { color: colors.primaryDark, fontWeight: "800" },
+  notificationActionRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  notificationAction: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.soft, justifyContent: "center", alignItems: "center" },
+  notificationDeleteText: { color: "#B42318", fontSize: 15, fontWeight: "800" },
   historyRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.border },
   historyActor: { color: colors.primaryDark, fontSize: 11, fontWeight: "700" },
   fieldLabel: { color: colors.text, fontSize: 14, fontWeight: "700", marginBottom: 5 },
