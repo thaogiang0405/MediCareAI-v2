@@ -495,6 +495,7 @@ function medicationData(uid, actor) {
     startDate: "2026-11-27",
     endDate: "",
     notes: "",
+    imageId: null,
     status: "active",
     createdByUid: actor,
     updatedByUid: actor,
@@ -511,17 +512,23 @@ test("Phase 04: senior can create, update and soft-delete a medication", async (
   const ref = doc(store, "elderlyProfiles", "s1", "medications", "med-1");
   await assertSucceeds(setDoc(ref, medicationData("s1", "s1")));
   await assertSucceeds(updateDoc(ref, {
-    dosage: "2",
+    imageId: "medication-photo-1",
     updatedByUid: "s1",
     updatedAt: serverTimestamp(),
     revision: 2,
+  }));
+  await assertSucceeds(updateDoc(ref, {
+    dosage: "2",
+    updatedByUid: "s1",
+    updatedAt: serverTimestamp(),
+    revision: 3,
   }));
   await assertSucceeds(updateDoc(ref, {
     status: "deleted",
     deletedAt: serverTimestamp(),
     updatedByUid: "s1",
     updatedAt: serverTimestamp(),
-    revision: 3,
+    revision: 4,
   }));
   await assertFails(updateDoc(ref, {
     status: "active",
@@ -546,6 +553,7 @@ function medicationProposal(overrides = {}) {
     startDate: "2026-11-27",
     endDate: "",
     notes: "",
+    imageId: null,
     ...overrides,
   };
 }
@@ -627,7 +635,9 @@ test("Phase 04: connected caregiver can read medications and submit proposals, b
   await assertFails(deleteDoc(caregiverMedicationRef));
 
   const requestRef = doc(caregiver, "elderlyProfiles", "s1", "medicationRequests", "request-1");
-  await assertSucceeds(setDoc(requestRef, medicationRequestData("s1", "f1")));
+  const proposalWithPhoto = medicationRequestData("s1", "f1");
+  proposalWithPhoto.proposedData = medicationProposal({ imageId: "caregiver-medication-photo-1" });
+  await assertSucceeds(setDoc(requestRef, proposalWithPhoto));
   await assertSucceeds(getDoc(requestRef));
   await assertSucceeds(getDocs(query(
     collection(caregiver, "elderlyProfiles", "s1", "medicationRequests"),
