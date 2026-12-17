@@ -133,13 +133,13 @@ service cloud.firestore {
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
           'dosageForm', 'frequency', 'intakeTimes', 'directionsText',
           'startDate', 'endDate', 'notes', 'status', 'createdByUid',
-          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision'
+          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision', 'imageId'
         ])
         && data.keys().hasOnly([
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
           'dosageForm', 'frequency', 'intakeTimes', 'directionsText',
           'startDate', 'endDate', 'notes', 'status', 'createdByUid',
-          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision'
+          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision', 'imageId'
         ]);
     }
 
@@ -187,6 +187,7 @@ service cloud.firestore {
         && (data.endDate == '' || hasValidMedicationDate(data.endDate))
         && (data.startDate == '' || data.endDate == '' || data.endDate >= data.startDate)
         && data.notes is string && data.notes.size() <= 500
+        && (data.get('imageId', null) == null || (data.imageId is string && data.imageId.size() >= 1 && data.imageId.size() <= 150 && data.imageId.matches('^[^/]+$')))
         && data.status is string && data.status in ['active', 'inactive', 'deleted']
         && data.createdByUid is string
         && data.updatedByUid is string
@@ -322,7 +323,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerUid', 'contentType', 'sizeBytes', 'imageChunkCount', 'encoding',
           'uploadedByUid', 'uploadedByRole', 'source', 'width', 'height',
-          'linkedMedicationIds', 'linkedRequestIds', 'createdAt', 'status'
+          'linkedMedicationIds', 'linkedRequestIds', 'createdAt', 'status', 'imageKind'
+         && data.get('imageKind', 'prescription') in ['prescription', 'medication']
         ])
         && data.ownerUid == uid
         && data.contentType == 'image/jpeg'
@@ -468,7 +470,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'name', 'strengthText', 'dosage', 'dosageUnit', 'dosageForm',
-          'frequency', 'intakeTimes', 'directionsText', 'startDate', 'endDate', 'notes'
+          'frequency', 'intakeTimes', 'directionsText', 'startDate', 'endDate', 'notes', 'imageId'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.strengthText is string && data.strengthText.size() <= 80
@@ -482,6 +484,7 @@ service cloud.firestore {
         && data.startDate is string && data.startDate.size() <= 10
         && data.endDate is string && data.endDate.size() <= 10
         && data.notes is string && data.notes.size() <= 500;
+        && (data.get('imageId', null) == null || (data.imageId is string && data.imageId.size() >= 1 && data.imageId.size() <= 150 && data.imageId.matches('^[^/]+$')))
     }
 
     function hasValidMedicationRequestCreate(uid) {
