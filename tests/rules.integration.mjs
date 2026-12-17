@@ -510,7 +510,9 @@ test("Phase 04: senior can create, update and soft-delete a medication", async (
   await seedUsers();
   const store = db("s1");
   const ref = doc(store, "elderlyProfiles", "s1", "medications", "med-1");
-  await assertSucceeds(setDoc(ref, medicationData("s1", "s1")));
+  const legacyMedication = medicationData("s1", "s1");
+  delete legacyMedication.imageId;
+  await assertSucceeds(setDoc(ref, legacyMedication));
   await assertSucceeds(updateDoc(ref, {
     imageId: "medication-photo-1",
     updatedByUid: "s1",
