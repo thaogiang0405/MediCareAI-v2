@@ -517,6 +517,7 @@ export async function createMedicationRequest(
   medicationName: string,
   proposedData: MedicationDraft | null,
   reason: string,
+  image?: PrescriptionImageInput | null,
 ) {
   assertCaregiver(user, profile, seniorUid);
   if (
@@ -543,26 +544,42 @@ export async function createMedicationRequest(
   const requestRef = doc(requestCollection(seniorUid));
   const notificationRef = doc(notificationCollection(seniorUid));
   const normalizedName = medicationName.trim().slice(0, 120);
-  const batch = writeBatch(db);
-  batch.set(requestRef, {
-    ownerUid: seniorUid,
-    medicationId,
-    medicationName: normalizedName,
-    requestType,
-    proposedData,
-    requestedByUid: user.uid,
-    reason: reason.trim().slice(0, 500),
-    status: "pending",
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    reviewedByUid: null,
-    reviewedAt: null,
-    reviewNote: "",
-  });
-  batch.set(notificationRef, notificationData(
-    seniorUid, profile, "proposal_submitted", medicationId, normalizedName, requestRef.id, requestType,
-  ));
-  await batch.commit();
+  let upload: PrescriptionUpload | null = null;
+  let nextProposal = proposedData;
+  try {
+    if (proposedData && image) {
+      upload = await uploadPrescriptionImage(
+        user, profile, seniorUid, { ...image, imageKind: "medication" }, [], [requestRef.id],
+      );
+      nextProposal = { ...proposedData, imageId: upload.id };
+    } else if (proposedData && image === null) {
+      nextProposal = { ...proposedData, imageId: null };
+    }
+    const batch = writeBatch(db);
+    if (upload) attachPrescriptionMetadata(batch, seniorUid, upload);
+    batch.set(requestRef, {
+      ownerUid: seniorUid,
+      medicationId,
+      medicationName: normalizedName,
+      requestType,
+      proposedData: nextProposal,
+      requestedByUid: user.uid,
+      reason: reason.trim().slice(0, 500),
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      reviewedByUid: null,
+      reviewedAt: null,
+      reviewNote: "",
+    });
+    batch.set(notificationRef, notificationData(
+      seniorUid, profile, "proposal_submitted", medicationId, normalizedName, requestRef.id, requestType,
+    ));
+    await batch.commit();
+  } catch (error) {
+    if (upload) await deleteUnlinkedPrescriptionImage(upload).catch(() => {});
+    throw error;
+  }
 }
 
 function attachPrescriptionMetadata(
