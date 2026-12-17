@@ -16,6 +16,7 @@ type Props = {
   prescriptionsLoading: boolean;
   imageBusy: boolean;
   onOpenPrescription?: () => void;
+  onOpenMedicationImage?: () => void;
   onSchedule: () => void;
   onEdit: () => void;
   onStop: () => void;
@@ -83,6 +84,7 @@ export default function SeniorMedicationDetail({item,busy,notifications,notifica
       {!!prescriptionError && <Text style={s.error}>{prescriptionError}</Text>}
       {prescriptionsLoading && !prescriptionError && <Text style={s.muted}>Đang tải liên kết đơn thuốc...</Text>}
       {onOpenPrescription && <Action label="Ảnh đơn thuốc gốc" icon={ImageIcon} disabled={busy} loading={imageBusy} onPress={onOpenPrescription} arrow/>}
+      {onOpenMedicationImage && <Action label="Ảnh nhận diện thuốc" icon={ImageIcon} disabled={busy} loading={imageBusy} onPress={onOpenMedicationImage} arrow/>}
       <Action label="Lịch sử trạng thái" icon={Activity} expanded={expanded==="status"} onPress={()=>setExpanded(v=>v==="status"?null:"status")} arrow/>
       {expanded==="status" && <View style={s.card}>
         <Text style={s.muted}>Trong 100 thông báo gần nhất của hồ sơ này.</Text>
