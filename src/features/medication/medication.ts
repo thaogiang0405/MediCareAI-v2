@@ -185,6 +185,7 @@ function toRecord(id: string, data: Record<string, unknown>): MedicationRecord {
     startDate: typeof data.startDate === "string" ? data.startDate : "",
     endDate: typeof data.endDate === "string" ? data.endDate : "",
     notes: typeof data.notes === "string" ? data.notes : "",
+    imageId: typeof data.imageId === "string" ? data.imageId : null,
     status: data.status === "inactive" || data.status === "deleted" ? data.status : "active",
     createdByUid: typeof data.createdByUid === "string"
       ? data.createdByUid
@@ -354,6 +355,7 @@ async function updateMedicationRecord(
   status: MedicationStatus,
   notificationType: "medication_stopped" | "medication_reactivated" | null = null,
   expectedCurrentStatus: MedicationStatus | null = null,
+  imageUpload?: PrescriptionUpload,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   const ref = doc(database(), "elderlyProfiles", seniorUid, "medications", medication.id);
@@ -395,6 +397,7 @@ async function updateMedicationRecord(
       updatedAt: serverTimestamp(),
       revision: (typeof current.revision === "number" ? current.revision : 1) + 1,
     });
+    if (imageUpload) transaction.update(doc(database(), "elderlyProfiles", seniorUid, "prescriptions", imageUpload.id), { status: "active" });
     if (notificationType) {
       const notificationRef = doc(notificationCollection(seniorUid));
       transaction.set(notificationRef, notificationData(
