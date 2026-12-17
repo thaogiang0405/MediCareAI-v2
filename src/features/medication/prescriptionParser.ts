@@ -96,10 +96,10 @@ function extractTimeSlots(text: string): string[] {
     for (const part of parts) {
       const value = part.trim();
       if (!value) continue;
-      const exact = [...value.matchAll(/(?:^|\\D)((?:[01]?\\d|2[0-3]):[0-5]\\d)(?=\\D|$)/g)].map(match => match[1]);
+      const exact = [...value.matchAll(/(?:^|\D)((?:[01]?\d|2[0-3]):[0-5]\d)(?=\D|$)/g)].map(match => match[1]);
       if (exact.length) {
         slots.push(...exact);
-      } else if (/\\d/.test(value) && /^[A-Za-zÀ-ỹ\\s]*\\d[\\d\\s]*[A-Za-zÀ-ỹ\\s]*$/.test(value)) {
+      } else if (/\d/.test(value) && /^[A-Za-zÀ-ỹ\s]*\d[\d\s]*[A-Za-zÀ-ỹ\s]*$/.test(value)) {
         // Keep the position of an unreadable time, but never guess its digits.
         slots.push("");
       }
