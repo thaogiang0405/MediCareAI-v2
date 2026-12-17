@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {ActivityIndicator,Alert,Pressable,ScrollView,StyleSheet,Switch,Text,View} from "react-native";
+import {ActivityIndicator,Alert,Image,Pressable,ScrollView,StyleSheet,Switch,Text,View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {AlertCircle,Bell,CalendarDays,CheckCircle2,Info,LockKeyhole,Pill,ShieldCheck} from "lucide-react-native";
 import {useFocusEffect,useLocalSearchParams,useRouter} from "expo-router";
@@ -16,7 +16,22 @@ import {confirmScheduledDose,type MedicationIntakeLogRecord} from "@/features/me
 import {buildDoses,doseStatus,shiftDate,spokenSchedule,validDate,vietnamDate,type Dose} from "@/features/medication/schedule";
 import {useClock,useScheduleData} from "@/features/medication/useScheduleData";
 import {useReminderSettings} from "@/features/medication/ReminderProvider";
+import {loadPrescriptionImage,watchPrescriptions,type PrescriptionRecord} from "@/features/medication/prescriptions";
 const dateLabel=(date:string)=>date.split("-").reverse().join("/");
+function MedicationPhoto({user,profile,uid,imageId,records}:{user:User;profile:Profile;uid:string;imageId?:string|null;records:PrescriptionRecord[]|null}){
+  const [uri,setUri]=useState<string|null>(null);
+  useEffect(()=>{
+    if(!imageId||!records){setUri(null);return;}
+    const record=records.find(item=>item.id===imageId&&item.imageKind==="medication");
+    if(!record){setUri(null);return;}
+    let active=true;
+    void loadPrescriptionImage(user,profile,uid,record).then(value=>{if(active)setUri(value);}).catch(()=>{if(active)setUri(null);});
+    return()=>{active=false;};
+  },[user,profile,uid,imageId,records]);
+  return uri
+    ? <Image accessibilityLabel="Ảnh nhận diện thuốc" source={{uri}} style={s.medicationPhoto} resizeMode="cover"/>
+    : <View style={s.medicationIcon} accessible={false}><Pill size={26} strokeWidth={2.1} color={colors.primaryDark}/></View>;
+}
 function recorder(log:MedicationIntakeLogRecord,profile:Profile,uid:string,name:string){
   const actor=log.recordedByUid===profile.uid?"Bạn":log.recordedByUid===uid?name:log.recordedByRole==="caregiver"?"Người chăm sóc ("+log.recordedByUid.slice(0,6)+")":"Người cao tuổi";
   return actor+" · "+(log.takenAt?.toDate().toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})??"Đang cập nhật");
@@ -71,6 +86,12 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   const [date,setDate]=useState(today),[calendar,setCalendar]=useState(false),[retry,setRetry]=useState(0),[busy,setBusy]=useState(false),[speaking,setSpeaking]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
   const actionLock=useRef(false),speechVersion=useRef(0),mounted=useRef(true);
   const {medications,logs,incomplete,medicationError,logError}=useScheduleData(uid,date,retry);
+  const [prescriptionRecords,setPrescriptionRecords]=useState<PrescriptionRecord[]|null>(null);
+  useEffect(()=>{
+    let active=true;
+    const stop=watchPrescriptions(uid,items=>{if(active)setPrescriptionRecords(items);},()=>{if(active)setPrescriptionRecords(null);});
+    return()=>{active=false;stop();};
+  },[uid]);
   const reminders=useReminderSettings();
   const past=date<today;
   const doses=useMemo(()=>past?[]:buildDoses(medications??[],date),[past,medications,date]);
@@ -154,9 +175,7 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
             {(index===0||doses[index-1].time!==dose.time)&&<Text style={s.slot}>{dose.time}</Text>}
             <View style={[s.card,s.medicationCard]}>
               <View style={s.medicationOverview}>
-                <View style={s.medicationIcon} accessible={false}>
-                  <Pill size={26} strokeWidth={2.1} color={colors.primaryDark}/>
-                </View>
+                <MedicationPhoto user={user} profile={profile} uid={uid} imageId={m.imageId} records={prescriptionRecords}/>
                 <View style={s.medicationDetails}>
                   <View style={s.medicationHeadingRow}>
                     <View style={s.medicationNameGroup}>
@@ -266,7 +285,8 @@ const s=StyleSheet.create({
   green:{backgroundColor:"#E7F5EB",color:"#20613A"},neutral:{backgroundColor:"#F0F2F4",color:"#59636E"},blue:{backgroundColor:"#E9F1FA",color:"#24567F"},orange:{backgroundColor:"#FFF0DA",color:"#86540F"},red:{backgroundColor:"#FCE8E6",color:"#A3342B"},
   medicationCard:{padding:16,gap:12},
   medicationOverview:{flexDirection:"row",alignItems:"flex-start",gap:12},
-  medicationIcon:{width:44,height:44,borderRadius:13,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
+  medicationIcon:{width:56,height:56,borderRadius:13,backgroundColor:colors.soft,alignItems:"center",justifyContent:"center"},
+  medicationPhoto:{width:72,height:72,borderRadius:13,backgroundColor:colors.soft,borderWidth:1,borderColor:colors.border},
   medicationDetails:{flex:1,minWidth:0,gap:8},
   medicationHeadingRow:{flexDirection:"row",alignItems:"flex-start",gap:8,flexWrap:"wrap"},
   medicationNameGroup:{flex:1,minWidth:130,gap:3},
