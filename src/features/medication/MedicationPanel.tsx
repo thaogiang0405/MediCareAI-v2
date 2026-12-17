@@ -254,7 +254,7 @@ function MedicationContent({
   const seniorNotifications = notifications?.filter(item =>
     item.eventType !== "proposal_submitted" || !item.requestId ||
     !(pendingRequests?.some(request => request.id === item.requestId) ||
-      notifications.some(event => event.eventType === "proposal_reviewed" && event.requestId === item.requestId))
+      notifications?.some(event => event.eventType === "proposal_reviewed" && event.requestId === item.requestId))
   ) ?? null;
   const displayedRequests = family ? requests : pendingRequests;
 
@@ -597,7 +597,7 @@ function MedicationContent({
                   : "Bạn quyết định và quản lý danh sách thuốc của mình. Người chăm sóc chỉ có thể gửi đề xuất."}
           </Text>
         </View>
-        <View style={styles.count}>
+        <View style={[styles.count, compact && view === "updates" && styles.pendingCount]}>
           <Text style={styles.countText}>
             {compact && view === "updates"
               ? pendingRequestCount === null ? "—" : pendingRequestCount
@@ -1262,6 +1262,7 @@ const styles = StyleSheet.create({
   subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 },
   count: { minWidth: 38, height: 38, borderRadius: 13, backgroundColor: colors.soft, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   countText: { color: colors.primaryDark, fontWeight: "800", fontSize: 16 },
+  pendingCount: { height: "auto", minHeight: 48, paddingVertical: 6, flexShrink: 0, gap: 2 },
   selectorGroup: { gap: 7 },
   profileCard: { gap: 12, padding: 15, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   profileHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
