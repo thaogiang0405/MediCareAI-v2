@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
+import { useRootNavigationState, useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { services } from "@/lib/firebase";
 import { buildDoses, repeatedReminderPlan, REMINDER_WINDOW_MS, type Dose } from "./schedule";
@@ -41,6 +42,8 @@ function readSnoozes(raw: string | null): Record<string, number> {
 }
 export function ReminderProvider({ children }: { children: ReactNode }) {
   const session = useAuth();
+  const router = useRouter();
+  const navigationReady = !!useRootNavigationState()?.key;
   const uid = session.status === "ready" && session.profile?.role === "senior" ? session.user?.uid ?? "" : "";
   const loading = session.status === "loading";
   const today = useToday();
@@ -158,15 +161,20 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!uid || !pendingAction || pendingAction.ownerUid !== uid
-      || !session.user || !session.profile || !medications || !logs || snoozedUntil === null) return;
+      || !session.user || !session.profile) return;
     const action = pendingAction;
+    if (action.action === "open" ? !navigationReady : (!medications || !logs || snoozedUntil === null)) return;
     if (processedAction.current.has(action.responseId)) {
       setPendingAction(null);
       return;
     }
     processedAction.current.add(action.responseId);
-    const dose = buildDoses(medications, today).find(item => item.id === action.doseId);
     async function handle() {
+      if (action.action === "open") {
+        router.navigate({ pathname: "/medication-confirmation", params: { doseId: action.doseId } });
+        return;
+      }
+      const dose = buildDoses(medications!, today).find(item => item.id === action.doseId);
       if (!dose || logs!.some(item => item.id === action.doseId)) {
         report("Liều này đã được xác nhận hoặc lịch thuốc đã thay đổi.");
       } else if (action.action === "taken") {
@@ -190,7 +198,7 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         setPendingAction(current => current?.responseId === action.responseId ? null : current);
         void clearLastMedicationNotificationResponse().catch(() => {});
       });
-  }, [uid, pendingAction, session.user, session.profile, medications, logs, today, snoozedUntil, showDetails]);
+  }, [uid, pendingAction, session.user, session.profile, medications, logs, today, snoozedUntil, showDetails, navigationReady, router]);
 
   async function toggle() {
     if (!uid || lock.current || enabled === null || !supportsReminders) return;

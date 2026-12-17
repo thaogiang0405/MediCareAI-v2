@@ -2,6 +2,7 @@ import type { User } from "firebase/auth";
 import {
   addDoc,
   collection,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -10,6 +11,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
   Timestamp,
@@ -20,6 +22,7 @@ import { deleteUnlinkedPrescriptionImage, uploadPrescriptionImage, type Prescrip
 import type { Profile } from "@/features/profile/profile";
 import { medicationValidationError, type MedicationDraft } from "./validation";
 import { buildDoses, doseTime, isScheduleMedication, shiftDate, vietnamDate, type Dose, type ScheduleMedication } from "./schedule";
+import { deleteUnlinkedMedicationPhoto, medicationPhotoPath, uploadMedicationPhoto, type MedicationPhotoChange } from "./medicationPhotoStorage";
 
 export type MedicationStatus = "active" | "inactive" | "deleted";
 export type MedicationRequestType = "create" | "update" | "stop" | "delete";
@@ -34,6 +37,7 @@ export type MedicationNotificationDecision = "approved" | "rejected" | null;
 export type MedicationRecord = MedicationDraft & {
   id: string;
   ownerUid: string;
+  imageStoragePath: string | null;
   createdByUid: string;
   updatedByUid: string;
   status: MedicationStatus;
@@ -168,6 +172,7 @@ function toRecord(id: string, data: Record<string, unknown>): MedicationRecord {
   return {
     id,
     ownerUid: typeof data.ownerUid === "string" ? data.ownerUid : "",
+    imageStoragePath: medicationPhotoPath(typeof data.ownerUid === "string" ? data.ownerUid : "", id, data.imageStoragePath),
     name: typeof data.name === "string" ? data.name : "",
     strengthText: typeof data.strengthText === "string" ? data.strengthText : "",
     dosage: typeof data.dosage === "string" ? data.dosage : "",
@@ -330,19 +335,30 @@ export async function createMedication(
   profile: Profile,
   seniorUid: string,
   draft: MedicationDraft,
+  photo?: MedicationPhotoChange,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
-  await addDoc(medicationCollection(seniorUid), {
-    ...draft,
-    ownerUid: seniorUid,
-    createdByUid: user.uid,
-    updatedByUid: user.uid,
-    status: "active",
-    deletedAt: null,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    revision: 1,
-  });
+  const medicationRef = doc(medicationCollection(seniorUid));
+  const path = photo?.kind === "replace"
+    ? await uploadMedicationPhoto(seniorUid, medicationRef.id, doc(medicationCollection(seniorUid)).id, photo.base64)
+    : null;
+  try {
+    await setDoc(medicationRef, {
+      ...draft,
+      ...(path ? { imageStoragePath: path } : {}),
+      ownerUid: seniorUid,
+      createdByUid: user.uid,
+      updatedByUid: user.uid,
+      status: "active",
+      deletedAt: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      revision: 1,
+    });
+  } catch (error) {
+    if (path) void deleteUnlinkedMedicationPhoto(path);
+    throw error;
+  }
 }
 
 async function updateMedicationRecord(
@@ -354,10 +370,11 @@ async function updateMedicationRecord(
   status: MedicationStatus,
   notificationType: "medication_stopped" | "medication_reactivated" | null = null,
   expectedCurrentStatus: MedicationStatus | null = null,
+  photoPath?: string | null,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   const ref = doc(database(), "elderlyProfiles", seniorUid, "medications", medication.id);
-  await runTransaction(database(), async transaction => {
+  const oldPhotoPath = await runTransaction(database(), async transaction => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error("not-found");
     const current = snapshot.data();
@@ -379,6 +396,7 @@ async function updateMedicationRecord(
 
     transaction.update(ref, {
       ...changes,
+      ...(photoPath !== undefined ? { imageStoragePath: photoPath ?? deleteField() } : {}),
       ownerUid: seniorUid,
       createdByUid,
       dosage: typeof changes.dosage === "string" ? changes.dosage : (typeof current.dosage === "string" ? current.dosage : ""),
@@ -405,7 +423,9 @@ async function updateMedicationRecord(
         typeof current.name === "string" ? current.name : medication.name,
       ));
     }
+    return photoPath === undefined ? null : medicationPhotoPath(seniorUid, ref.id, current.imageStoragePath);
   });
+  if (oldPhotoPath && oldPhotoPath !== photoPath) void deleteUnlinkedMedicationPhoto(oldPhotoPath);
 }
 
 export async function saveMedication(
@@ -414,13 +434,23 @@ export async function saveMedication(
   seniorUid: string,
   medication: MedicationRecord | null,
   draft: MedicationDraft,
+  photo?: MedicationPhotoChange,
 ) {
   assertSeniorOwner(user, profile, seniorUid);
   if (!medication) {
-    await createMedication(user, profile, seniorUid, draft);
+    await createMedication(user, profile, seniorUid, draft, photo);
     return;
   }
-  await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status);
+  const path = photo?.kind === "replace"
+    ? await uploadMedicationPhoto(seniorUid, medication.id, doc(medicationCollection(seniorUid)).id, photo.base64)
+    : undefined;
+  try {
+    await updateMedicationRecord(user, profile, seniorUid, medication, draft, medication.status, null, medication.status,
+      photo?.kind === "remove" ? null : path);
+  } catch (error) {
+    if (path) void deleteUnlinkedMedicationPhoto(path);
+    throw error;
+  }
 }
 
 export async function stopMedication(
@@ -763,7 +793,9 @@ export function medicationErrorMessage(error: unknown): string {
       return "Firebase Storage chưa sẵn sàng. Kiểm tra Storage bucket và cấu hình EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET trước khi lưu ảnh.";
     case "storage/unauthorized":
     case "storage/unauthenticated":
-      return "Không có quyền lưu ảnh đơn thuốc. Hãy kiểm tra kết nối gia đình và Storage Rules.";
+      return "Chưa thể lưu ảnh. Vui lòng kiểm tra quyền truy cập hoặc đăng nhập lại.";
+    case "medication-photo-size":
+      return "Ảnh thuốc quá lớn hoặc không hợp lệ. Hãy chụp lại hoặc chọn ảnh khác.";
     case "storage/retry-limit-exceeded":
       return "Mạng không ổn định nên chưa lưu được ảnh. Vui lòng thử lại.";
     case "permission-denied":

@@ -15,6 +15,7 @@ export type ScheduleMedication = {
   frequency: number;
   intakeTimes: string[];
   status: "active";
+  imageStoragePath?: string;
 };
 
 export type Dose = {

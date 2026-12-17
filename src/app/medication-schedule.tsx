@@ -67,6 +67,7 @@ function Owner({user,profile,requestedUid}:{user:User;profile:Profile;requestedU
   </ScrollView>;
 }
 function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;name:string}){
+  const router=useRouter();
   const now=useClock(),today=vietnamDate(now),family=profile.role==="family";
   const [date,setDate]=useState(today),[calendar,setCalendar]=useState(false),[retry,setRetry]=useState(0),[busy,setBusy]=useState(false),[speaking,setSpeaking]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
   const actionLock=useRef(false),speechVersion=useRef(0),mounted=useRef(true);
@@ -116,6 +117,10 @@ function Content({user,profile,uid,name}:{user:User;profile:Profile;uid:string;n
   }
   function confirm(dose:Dose){
     if(!ready||date!==today||confirmed.has(dose.id)||actionLock.current)return;
+    if(!family){
+      router.navigate({pathname:"/medication-confirmation",params:{doseId:dose.id}});
+      return;
+    }
     Alert.alert("Xác nhận liều "+dose.time+"?",name+" · "+dose.medication.name+". Chỉ xác nhận khi thuốc thực tế đã được uống.",[
       {text:"Để sau",style:"cancel"},
       {text:"Đã uống",onPress:()=>{

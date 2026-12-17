@@ -1,8 +1,10 @@
 import { before, after, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
-import { ref, uploadBytes, getBytes, deleteObject } from "firebase/storage";
+import { deleteField, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { ref, uploadBytes, uploadString, getBytes, deleteObject } from "firebase/storage";
+import { buildDoses } from "../src/features/medication/schedule.ts";
 
 let env;
 
@@ -169,4 +171,102 @@ test("caregiver may clean up only their own orphan upload before a Firestore rec
   const orphanPath = pathFor("s1", "orphan-image");
   await seedLegacyStorageObject(orphanPath, new Uint8Array([1, 2, 3, 4]), customMetadata("s1", "f1", "orphan-image"));
   await assertSucceeds(deleteObject(ref(bucket("f1"), orphanPath)));
+});
+
+const photoPath = (medicationId, photoId, uid = "s1") =>
+  ["elderlyProfiles", uid, "medications", medicationId, "photos", photoId + ".jpg"].join("/");
+const jpegOnly = { contentType: "image/jpeg" };
+const firstPhotoId = "A".repeat(20);
+const secondPhotoId = "B".repeat(20);
+
+function medicationData(name) {
+  return {
+    ownerUid: "s1", name, strengthText: "", dosage: "1", dosageUnit: "viên",
+    dosageForm: "tablet", frequency: 1, intakeTimes: ["08:00"], directionsText: "",
+    startDate: "", endDate: "", notes: "", status: "active", createdByUid: "s1",
+    updatedByUid: "s1", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    deletedAt: null, revision: 1,
+  };
+}
+
+test("two medications at the same time retrieve their own uploaded photos using the notification dose ID", async () => {
+  await seedConnectedPair();
+  const owner = db("s1");
+  const files = bucket("s1");
+  const ids = ["med-1", "med-2"];
+  const photos = ids.map(id => photoPath(id, firstPhotoId));
+  const documents = ids.map(id => doc(owner, "elderlyProfiles", "s1", "medications", id));
+  const bytes = [[255, 216, 65, 255, 217], [255, 216, 66, 255, 217]];
+
+  for (const [index, document] of documents.entries()) {
+    const object = ref(files, photos[index]);
+    await assertSucceeds(uploadString(object, Buffer.from(bytes[index]).toString("base64"), "base64", jpegOnly));
+    await assertFails(getBytes(object));
+    await assertSucceeds(setDoc(document, {
+      ...medicationData(document.id), imageStoragePath: photos[index],
+    }));
+  }
+
+  const records = await Promise.all(documents.map(async document => ({ ...(await getDoc(document)).data(), id: document.id })));
+  const doses = buildDoses(records, "2026-12-17");
+  for (const [index, id] of ids.entries()) {
+    const dose = doses.find(item => item.id === "dose_2026-12-17_08:00_" + id);
+    assert.equal(dose?.medication.imageStoragePath, photos[index]);
+    const downloaded = await assertSucceeds(getBytes(ref(files, dose.medication.imageStoragePath), 2 * 1024 * 1024));
+    assert.deepEqual(Array.from(new Uint8Array(downloaded)), bytes[index]);
+  }
+  await assertFails(getBytes(ref(bucket("s2"), photos[0])));
+  await assertFails(getBytes(ref(bucket("f1"), photos[0])));
+  await assertFails(getBytes(ref(env.unauthenticatedContext().storage(), photos[0])));
+  await assertFails(setDoc(doc(owner, "elderlyProfiles", "s1", "medications", "wrong-link"), {
+    ...medicationData("Sai đường dẫn"), imageStoragePath: photos[0],
+  }));
+});
+
+test("editing without a new photo preserves it, while replacing and clearing it allow unlinked cleanup", async () => {
+  await seedConnectedPair();
+  const owner = db("s1");
+  const files = bucket("s1");
+  const record = doc(owner, "elderlyProfiles", "s1", "medications", "med-edit");
+  const firstPath = photoPath(record.id, firstPhotoId);
+  const replacementPath = photoPath(record.id, secondPhotoId);
+  const first = ref(files, firstPath);
+  const replacement = ref(files, replacementPath);
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  const update = (revision, values) => updateDoc(record, { updatedAt: serverTimestamp(), revision, ...values });
+
+  await assertSucceeds(setDoc(record, medicationData("Thuốc")));
+  assert.equal((await getDoc(record)).data().imageStoragePath, undefined);
+  await assertSucceeds(uploadBytes(first, bytes, jpegOnly));
+  await assertSucceeds(update(2, { imageStoragePath: firstPath }));
+  await assertSucceeds(update(3, { notes: "Cập nhật" }));
+  assert.equal((await getDoc(record)).data().imageStoragePath, firstPath);
+  await assertFails(deleteObject(first));
+  await assertFails(uploadBytes(first, bytes, jpegOnly));
+
+  await assertFails(update(4, { imageStoragePath: photoPath(record.id, secondPhotoId, "s2") }));
+  await assertSucceeds(uploadBytes(replacement, bytes, jpegOnly));
+  await assertSucceeds(update(4, { imageStoragePath: replacementPath }));
+  await assertFails(getBytes(first));
+  await assertSucceeds(deleteObject(first));
+  await assertSucceeds(getBytes(replacement));
+
+  await assertSucceeds(update(5, { imageStoragePath: deleteField() }));
+  assert.equal((await getDoc(record)).data().imageStoragePath, undefined);
+  await assertFails(getBytes(replacement));
+  await assertSucceeds(deleteObject(replacement));
+});
+
+test("medication photo uploads reject other users, invalid image metadata and oversize files", async () => {
+  await seedConnectedPair();
+  const path = photoPath("med-upload-check", firstPhotoId);
+  const ownerObject = ref(bucket("s1"), path);
+  const bytes = new Uint8Array([255, 216, 255, 217]);
+  await assertFails(uploadBytes(ref(bucket("s2"), path), bytes, jpegOnly));
+  await assertFails(uploadBytes(ref(bucket("f1"), path), bytes, jpegOnly));
+  await assertFails(uploadBytes(ownerObject, bytes, { contentType: "image/png" }));
+  await assertFails(uploadBytes(ownerObject, new Uint8Array(2 * 1024 * 1024 + 1), jpegOnly));
+  await assertFails(uploadBytes(ref(bucket("s1"), photoPath("med-upload-check", "invalid-id")), bytes, jpegOnly));
+  await assertSucceeds(uploadBytes(ownerObject, bytes, jpegOnly));
+  await assertSucceeds(deleteObject(ownerObject));
 });

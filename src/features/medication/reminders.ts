@@ -50,16 +50,17 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
 export type MedicationNotificationAction = {
   ownerUid: string;
   doseId: string;
-  action: "taken" | "snooze";
+  action: "open" | "taken" | "snooze";
   responseId: string;
 };
 
-function parseResponse(response: import("expo-notifications").NotificationResponse): MedicationNotificationAction | null {
+function parseResponse(response: import("expo-notifications").NotificationResponse, defaultAction: string): MedicationNotificationAction | null {
   const data = response.notification.request.content.data;
   if (data?.namespace !== namespace || typeof data.ownerUid !== "string" || typeof data.doseId !== "string") return null;
   const action = response.actionIdentifier === REMINDER_ACTION_TAKEN
-    ? "taken" : response.actionIdentifier === REMINDER_ACTION_SNOOZE ? "snooze" : null;
-  if (!action) return null; // Tapping/dismissing the notification must never mark a dose taken.
+    ? "taken" : response.actionIdentifier === REMINDER_ACTION_SNOOZE ? "snooze"
+      : response.actionIdentifier === defaultAction ? "open" : null;
+  if (!action) return null;
   return {
     ownerUid: data.ownerUid,
     doseId: data.doseId,
@@ -74,12 +75,12 @@ export async function subscribeToMedicationActions(onAction: (action: Medication
   let alive = true;
   const subscription = Notifications.addNotificationResponseReceivedListener(response => {
     if (!alive) return;
-    const action = parseResponse(response);
+    const action = parseResponse(response, Notifications.DEFAULT_ACTION_IDENTIFIER);
     if (action) onAction(action);
   });
   const last = await Notifications.getLastNotificationResponseAsync();
   if (alive && last) {
-    const action = parseResponse(last);
+    const action = parseResponse(last, Notifications.DEFAULT_ACTION_IDENTIFIER);
     if (action) onAction(action);
   }
   return () => { alive = false; subscription.remove(); };

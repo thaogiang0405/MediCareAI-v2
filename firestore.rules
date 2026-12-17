@@ -139,8 +139,22 @@ service cloud.firestore {
           'ownerUid', 'name', 'strengthText', 'dosage', 'dosageUnit',
           'dosageForm', 'frequency', 'intakeTimes', 'directionsText',
           'startDate', 'endDate', 'notes', 'status', 'createdByUid',
-          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision'
+          'updatedByUid', 'createdAt', 'updatedAt', 'deletedAt', 'revision', 'imageStoragePath'
         ]);
+    }
+
+    function isMedicationPhotoPath(path, uid, medicationId) {
+      let parts = path.split('/');
+      return parts.size() == 6
+        && parts[0] == 'elderlyProfiles' && parts[1] == uid
+        && parts[2] == 'medications' && parts[3] == medicationId
+        && parts[4] == 'photos' && parts[5].matches('^[A-Za-z0-9]{20}[.]jpg$');
+    }
+
+    function hasValidMedicationPhoto(data, uid, medicationId) {
+      return !('imageStoragePath' in data)
+        || (data.imageStoragePath is string && data.imageStoragePath.size() <= 400
+          && isMedicationPhotoPath(data.imageStoragePath, uid, medicationId));
     }
 
     function hasValidMedicationTime(value) {
@@ -443,7 +457,7 @@ service cloud.firestore {
           'name', 'strengthText', 'dosage', 'dosageUnit', 'dosageForm',
           'frequency', 'intakeTimes', 'directionsText', 'startDate',
           'endDate', 'notes', 'status', 'createdByUid', 'updatedByUid',
-          'updatedAt', 'deletedAt', 'revision'
+          'updatedAt', 'deletedAt', 'revision', 'imageStoragePath'
         ])
         && (
           (
@@ -1335,8 +1349,10 @@ service cloud.firestore {
     match /elderlyProfiles/{uid}/medications/{medicationId} {
       // Both the owner and a connected caregiver may read; only the owner writes.
       allow get, list: if canAccessMedicationProfile(uid);
-      allow create: if isValidMedicationCreate(uid);
-      allow update: if isValidMedicationUpdate(uid);
+      allow create: if isValidMedicationCreate(uid)
+        && hasValidMedicationPhoto(request.resource.data, uid, medicationId);
+      allow update: if isValidMedicationUpdate(uid)
+        && hasValidMedicationPhoto(request.resource.data, uid, medicationId);
       allow delete: if false;
     }
 
