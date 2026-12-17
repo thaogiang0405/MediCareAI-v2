@@ -227,6 +227,19 @@ function MedicationContent({
   }, [selectedSeniorUid, scope]);
 
   const prescriptions = scope && prescriptionSnapshot?.scope === scope ? prescriptionSnapshot.items : null;
+
+  useEffect(() => {
+    if (!editor || !editing?.imageId || !prescriptions || !selectedSeniorUid) return;
+    const record = prescriptions.find(item => item.id === editing.imageId && item.imageKind === "medication");
+    if (!record) return;
+    let active = true;
+    void loadPrescriptionImage(user, profile, selectedSeniorUid, record).then(uri => {
+      if (active) setExistingMedicationImage({ id: record.id, uri });
+    }).catch(() => {
+      if (active) setExistingMedicationImage(null);
+    });
+    return () => { active = false; };
+  }, [editor, editing?.imageId, prescriptions, selectedSeniorUid, user, profile]);
   const prescriptionError = scope && prescriptionFailure?.scope === scope ? prescriptionFailure.message : "";
   const requests = scope && requestSnapshot?.scope === scope ? requestSnapshot.items : null;
   const intakeLogs = scope && intakeSnapshot?.scope === scope ? intakeSnapshot.items : null;
@@ -704,6 +717,7 @@ function MedicationContent({
             prescriptionsLoading={prescriptions === null}
             imageBusy={!!sourceImageLoading && sourceImageLoading.scope === scope}
             onOpenPrescription={detailPrescription ? () => void openSourceImage(detailPrescription, detailItem.name) : undefined}
+            onOpenMedicationImage={detailMedicationImage ? () => void openSourceImage(detailMedicationImage, detailItem.name) : undefined}
             onSchedule={openSchedule}
             onEdit={() => openEdit(detailItem)}
             onStop={() => confirmStop(detailItem)}
@@ -776,7 +790,7 @@ function MedicationContent({
                 </Text> : null;
               })()}
               {(() => {
-                const sourcePrescription = prescriptions?.find(record => record.linkedMedicationIds.includes(item.id));
+                const sourcePrescription = prescriptions?.find(record => record.imageKind === "prescription" && record.linkedMedicationIds.includes(item.id));
                 if (!sourcePrescription) return null;
                 const loading = sourceImageLoading?.scope === scope && sourceImageLoading.prescriptionId === sourcePrescription.id;
                 return (
@@ -789,6 +803,25 @@ function MedicationContent({
                     {loading
                       ? <ActivityIndicator color={colors.primaryDark} />
                       : <Text style={[styles.sourceImageButtonText, family && styles.caregiverSourceImageText]}>Xem ảnh đơn thuốc gốc</Text>}
+                  </Pressable>
+                );
+              })()}
+              {(() => {
+                const medicationPhoto = item.imageId
+                  ? prescriptions?.find(record => record.id === item.imageId && record.imageKind === "medication")
+                  : undefined;
+                if (!medicationPhoto) return null;
+                const loading = sourceImageLoading?.scope === scope && sourceImageLoading.prescriptionId === medicationPhoto.id;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!!sourceImageLoading && sourceImageLoading.scope === scope}
+                    style={[styles.sourceImageButton, family && styles.caregiverSourceImage]}
+                    onPress={() => void openSourceImage(medicationPhoto, item.name)}
+                  >
+                    {loading ? <ActivityIndicator color={colors.primaryDark} /> : (
+                      <Text style={[styles.sourceImageButtonText, family && styles.caregiverSourceImageText]}>Xem ảnh nhận diện thuốc</Text>
+                    )}
                   </Pressable>
                 );
               })()}
