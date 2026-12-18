@@ -27,7 +27,15 @@ function Routes() {
     router.replace(session.profile.role === "senior" ? "/home/senior" : "/home/family");
   }, [session.status, session.user?.uid, session.profile?.role, router]);
   if (session.status === "loading") return <View style={{flex:1,justifyContent:"center",alignItems:"center"}}><ActivityIndicator size="large"/><Text>Đang kiểm tra tài khoản...</Text></View>;
-  if (session.status === "error") return <View style={{flex:1,justifyContent:"center",padding:24,gap:16}}><Text>{session.message}</Text>{services && <Button title="Thử lại" onPress={()=>void session.refresh()}/>} {session.user && <Button title="Đăng xuất" onPress={()=>void session.logout().catch(()=>{})}/>}</View>;
+  if (session.status === "error") {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16 }}>
+        <Text>{session.message}</Text>
+        {services ? <Button title="Thử lại" onPress={() => void session.refresh()} /> : null}
+        {session.user ? <Button title="Đăng xuất" onPress={() => void session.logout().catch(() => {})} /> : null}
+      </View>
+    );
+  }
   return <Stack screenOptions={{headerShown:false}}>
     <Stack.Protected guard={session.status === "guest"}>
       <Stack.Screen name="auth/login"/>

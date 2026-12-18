@@ -8,12 +8,15 @@ export type PrescriptionParseResult = {
 
 type MedicineCandidate = { index: number; name: string; strength: string; sourceLine: string };
 
-const STRENGTH = /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|ml|iu)(?:\s*\/\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|ml))?/i;
+const STRENGTH = /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug|g|ml|iu|ui|mmol)(?:\s*\/\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug|g|ml|iu|ui|mmol))?/i;
 const EXCLUDED_PREFIX = /^(?:ma|ngay|ghi chu|ham luong|lieu|so luong|thoi gian|thoi diem|huong dan|medicare|phieu|don thuoc|du lieu|khong dung|thuoc gia lap|uong|sau an|truoc an)\b/i;
 const TIME = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g;
 const TIME_CONTEXT = /(?:thời điểm|thoi diem|dùng lúc|dung luc|uống lúc|uong luc|giờ uống|gio uong|lúc|luc)\s*[:：]?\s*(.*)$/i;
-const DOSE = /(?:mỗi\s+lần|liều(?:\s+mẫu|\s+dùng)?|liều\s+uống)\s*[:：]?\s*(\d+(?:[.,]\d+)?|\d+\s*\/\s*\d+)\s*(viên\s*nang|viên|ml|gói|giọt|ống|thìa|mg|mcg|g)(?:\s*\/\s*lần)?/i;
-const DOSE_SHORT = /(\d+(?:[.,]\d+)?|\d+\s*\/\s*\d+)\s*(viên\s*nang|viên|ml|gói|giọt|ống|thìa|mg|mcg|g)\s*\/\s*lần/i;
+const DOSE_NUMBER = "(\\d+\\s*\\/\\s*\\d+|\\d+(?:[.,]\\d+)?)";
+const DOSE_UNIT = "(viên\\s*nang|viên(?:\\s*nén)?|ml|gói|giọt|ống|thìa|mg|mcg|µg|g)";
+const DOSE = new RegExp("(?:mỗi\\s+lần|liều(?:\\s+mẫu|\\s+dùng)?|liều\\s+uống|uống|dùng)\\s*[:：]?\\s*" + DOSE_NUMBER + "\\s*" + DOSE_UNIT + "(?:\\s*\\/\\s*lần)?", "i");
+const DOSE_SHORT = new RegExp(DOSE_NUMBER + "\\s*" + DOSE_UNIT + "\\s*\\/\\s*lần", "i");
+const DOSE_MULTIPLIER = new RegExp(DOSE_NUMBER + "\\s*" + DOSE_UNIT + "\\s*(?:x|×|\\*)\\s*\\d+\\s*(?:lần|lan)(?:\\s*\\/\\s*ngày|\\s+mỗi\\s+ngày)?", "i");
 
 function cleanLine(value: string): string {
   return value.replace(/[•·▪◦]/g, " ").replace(/\s+/g, " ").trim();
@@ -69,14 +72,14 @@ function candidateFromLine(line: string, index: number, allowNumberedName = fals
 }
 
 function parseDose(text: string): { dosage: string; dosageUnit: string } {
-  const match = DOSE.exec(text) ?? DOSE_SHORT.exec(text);
+  const match = DOSE_MULTIPLIER.exec(text) ?? DOSE.exec(text) ?? DOSE_SHORT.exec(text);
   if (!match) return { dosage: "", dosageUnit: "" };
   return { dosage: match[1].replace(/\s+/g, ""), dosageUnit: match[2].toLowerCase().replace(/\s+/g, " ") };
 }
 
 function parseFrequency(text: string): number {
   const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const match = /(?:moi\s+ngay|ngay)\s*(\d+)\s*lan|\b(\d+)\s*lan\s*\/\s*ngay/i.exec(normalized);
+  const match = /(?:moi\s+ngay|ngay)\s*(\d+)\s*lan|\b(\d+)\s*lan\s*(?:\/\s*ngay|moi\s+ngay)\b/i.exec(normalized);
   return match ? Number(match[1] ?? match[2]) : 0;
 }
 
@@ -93,9 +96,9 @@ function extractTimeSlots(text: string): string[] {
     for (const part of parts) {
       const value = part.trim();
       if (!value) continue;
-      const exact = /(?:^|\D)((?:[01]?\d|2[0-3]):[0-5]\d)(?:\D|$)/.exec(value);
-      if (exact) {
-        slots.push(exact[1]);
+      const exact = [...value.matchAll(/(?:^|\D)((?:[01]?\d|2[0-3]):[0-5]\d)(?=\D|$)/g)].map(match => match[1]);
+      if (exact.length) {
+        slots.push(...exact);
       } else if (/\d/.test(value) && /^[A-Za-zÀ-ỹ\s]*\d[\d\s]*[A-Za-zÀ-ỹ\s]*$/.test(value)) {
         // Keep the position of an unreadable time, but never guess its digits.
         slots.push("");
